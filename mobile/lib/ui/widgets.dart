@@ -106,10 +106,13 @@ class _Triangle extends CustomPainter {
 
 /// ADD that turns into − qty + once the dish is in the cart.
 class AddButton extends StatelessWidget {
-  const AddButton({super.key, required this.item, required this.stall, this.large = false});
+  const AddButton({super.key, required this.item, required this.stall, this.large = false, this.ember = false});
   final MenuItem item;
   final Stall stall;
   final bool large;
+
+  /// Ember "+ Add" for dark photo cards (Home's dish rail); the default is the white ADD box.
+  final bool ember;
 
   @override
   Widget build(BuildContext context) {
@@ -122,23 +125,28 @@ class AddButton extends StatelessWidget {
       final key = app.lastKeyOf(item.id);
       if (key != null) app.decrement(key);
     }
-    final w = large ? 176.0 : 96.0, h = large ? 48.0 : 36.0;
+    final w = large ? 176.0 : 96.0, h = large ? 48.0 : (ember ? 38.0 : 36.0);
     final style = OsText.weight(large ? OsText.bodyStrong : OsText.label, 800).copyWith(fontFeatures: OsText.tabular);
-    final frame = BoxDecoration(
-      color: OsColors.surface0,
-      borderRadius: BorderRadius.circular(OsRadius.md),
-      border: Border.all(color: OsColors.line),
-      boxShadow: const [BoxShadow(color: Color(0x2E0E1330), blurRadius: 16, offset: Offset(0, 6), spreadRadius: -6)],
-    );
+    final ink = ember ? OsColors.night900 : OsColors.leaf600;
+    final frame = ember
+        ? BoxDecoration(color: OsColors.ember500, borderRadius: BorderRadius.circular(OsRadius.md))
+        : BoxDecoration(
+            color: OsColors.surface0,
+            borderRadius: BorderRadius.circular(OsRadius.md),
+            border: Border.all(color: OsColors.line),
+            boxShadow: const [BoxShadow(color: Color(0x2E0E1330), blurRadius: 16, offset: Offset(0, 6), spreadRadius: -6)],
+          );
 
     if (!item.isAvailable || !stall.isOpen) {
       return Container(
         width: w,
         height: h,
         alignment: Alignment.center,
-        decoration: frame.copyWith(boxShadow: const []),
+        decoration: ember
+            ? BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(OsRadius.md))
+            : frame.copyWith(boxShadow: const []),
         child: Text(!item.isAvailable ? 'Sold out' : (stall.closedReason() == ClosedReason.paused ? 'Busy' : 'Closed'),
-            style: style.copyWith(color: OsColors.ink500, fontWeight: FontWeight.w600)),
+            style: style.copyWith(color: ember ? Colors.white : OsColors.ink500, fontWeight: FontWeight.w600)),
       );
     }
 
@@ -157,10 +165,16 @@ class AddButton extends StatelessWidget {
                 height: h,
                 alignment: Alignment.center,
                 decoration: frame,
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text('ADD', style: style.copyWith(color: OsColors.leaf600, letterSpacing: 0.6, height: custom ? 1.1 : null)),
-                  if (custom) Text('options', style: OsText.weight(OsText.caption, 600).copyWith(color: OsColors.ink500, fontSize: 10, height: 1.1)),
-                ]),
+                child: ember
+                    ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Icon(Icons.add, size: 18, color: ink, weight: 700),
+                        const SizedBox(width: 4),
+                        Text('Add', style: style.copyWith(color: ink, fontSize: 15)),
+                      ])
+                    : Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text('ADD', style: style.copyWith(color: OsColors.leaf600, letterSpacing: 0.6, height: custom ? 1.1 : null)),
+                        if (custom) Text('options', style: OsText.weight(OsText.caption, 600).copyWith(color: OsColors.ink500, fontSize: 10, height: 1.1)),
+                      ]),
               ),
             )
           : Container(
@@ -170,9 +184,9 @@ class AddButton extends StatelessWidget {
               decoration: frame,
               child: Row(
                 children: [
-                  _StepButton(icon: Icons.remove, label: qty == 1 ? 'Remove ${item.name}' : 'Decrease ${item.name}', onTap: minus, width: large ? 52 : 32),
-                  Expanded(child: Center(child: Text('$qty', style: style.copyWith(color: OsColors.leaf600)))),
-                  _StepButton(icon: Icons.add, label: custom ? 'Add another ${item.name} with options' : 'Increase ${item.name}', onTap: qty >= maxQty ? null : plus, width: large ? 52 : 32),
+                  _StepButton(icon: Icons.remove, label: qty == 1 ? 'Remove ${item.name}' : 'Decrease ${item.name}', onTap: minus, width: large ? 52 : 32, color: ink),
+                  Expanded(child: Center(child: Text('$qty', style: style.copyWith(color: ink)))),
+                  _StepButton(icon: Icons.add, label: custom ? 'Add another ${item.name} with options' : 'Increase ${item.name}', onTap: qty >= maxQty ? null : plus, width: large ? 52 : 32, color: ink),
                 ],
               ),
             ),
@@ -181,11 +195,12 @@ class AddButton extends StatelessWidget {
 }
 
 class _StepButton extends StatelessWidget {
-  const _StepButton({required this.icon, required this.label, required this.onTap, required this.width});
+  const _StepButton({required this.icon, required this.label, required this.onTap, required this.width, this.color = OsColors.leaf600});
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
   final double width;
+  final Color color;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -194,7 +209,7 @@ class _StepButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(OsRadius.md),
-          child: SizedBox(width: width, height: double.infinity, child: Icon(icon, size: 18, color: onTap == null ? OsColors.ink300 : OsColors.leaf600)),
+          child: SizedBox(width: width, height: double.infinity, child: Icon(icon, size: 18, color: onTap == null ? color.withValues(alpha: 0.35) : color)),
         ),
       );
 }

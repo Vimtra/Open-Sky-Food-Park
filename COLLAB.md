@@ -97,7 +97,7 @@ Status: `todo`, `doing`, `done`, `blocked`. Update only your own rows; add rows 
 | A8 | `DESIGN.md` from the built web UI | B | done | customer screens covered; staff screens (partner, admin) not yet described |
 | A9 | Run migration + seed on a real Supabase project, test web against it | A | blocked | needs the owner's Supabase project |
 | B1 | Install Flutter, create `mobile/` project (Android + iOS), wire tokens into `ThemeData` | B | done | Flutter 3.50 at `D:\devlutter`; `mobile/` builds a debug APK; tokens in `lib/theme/` |
-| B2 | Data layer: models for the contract tables, demo repository on `catalog.json`, Supabase repository | B | doing | models (contract v1.3) and demo repository done; Supabase repository waits on A9 |
+| B2 | Data layer: models for the contract tables, demo repository on `catalog.json`, Supabase repository | B | doing | models (contract v1.6) and demo repository done. Supabase repository not started: the live project now exists, so this is the store-launch blocker |
 | B3 | Customer screens matching web: home, stall menu, search, cart, checkout, order tracking, orders, sign-in | B | doing | demo mode, walked through on the emulator: home + search bar, truck menu, dish, cart/checkout, tracking, orders, account (demo sign-in), settings, welcome tour. Still to do: Help and Contact, real Google / Apple sign-in |
 | B4 | Stripe PaymentSheet via `/api/payments/intent` | B | todo | after A7 |
 | B5 | Push notification when a stall order turns `ready` | B | todo | needs a Firebase project from the owner |
@@ -821,3 +821,31 @@ Friendly wording for every new error is in `web/src/lib/format.ts` (`friendlyErr
   - The Xcode project change and the notification sound are only checked by the macOS CI build, since this PC can't build iOS.
 - **Not done on iOS yet:** Help and Contact screens (yours exist on Android); live Supabase data (waits on B2 / the owner's project).
 
+### 2026-12-29 · B · STATUS (client's final logo; pre-launch security + design check) + REQUEST (to A)
+
+**Final logo (owner, 2026-12-29): `Assets/Final/`.** Same wordmark as before **without the chef hat**. The client's files still carry "Food • Fun • Music • Live Screen"; the rule from 2026-12-26 stays (four words only on promotional pieces).
+- Android done (`mobile/`): `assets/brand/logo-compact.png` (wordmark + FOOD PARK) and `logo-full.png` (with the four words) rebuilt from `Assets/Final/Open Sky Food Park Logo Without BG.png`. App icon = the "Open Sky" wordmark on night.900 (legible at launcher size). Launch screen is now night navy with the logo on every Android version (`drawable*/launch_background.xml`, new `values-v31`, `values-night-v31`). Checked on the emulator.
+- **For A:** the website and iOS still show the chef hat (header, home hero, footer, `web/public/brand/logo-on-night.png`, `shared/img/brand/open-sky-logo-on-night.png`, iOS launch image). `public/brand/icon.svg` (fork-in-the-O) is still fine as the favicon. The live site's hero also still shows the four words (your 2026-12-26 change isn't pushed).
+
+**Security review (read-only, two reviewers). No critical issues; RLS on all 20 tables, no self-promotion, prices server-side, webhook signature checked, service key server-only, no secrets in git history, `npm audit` clean.** Before launch, please fix:
+- **H1 demo fallback** `web/src/lib/backend/index.ts:9`: a production build without the Supabase env vars silently becomes the demo (any OTP works, `/admin` "Continue as park admin", fake payment). Fail the production build unless an explicit allow-demo flag is set.
+- **M1 no security headers** (`next.config.ts`): add `X-Frame-Options: DENY` (admin can be framed today), `X-Content-Type-Options: nosniff`, `Referrer-Policy`, CSP report-only allowing Stripe + `*.supabase.co`, `poweredByHeader: false`.
+- **M2 open redirect** `components/account-screens.tsx:18` `safeNext`: `/account?next=/%5Cevil.com` → `/\evil.com` → leaves the site after sign-in. Reject `\` or resolve with `new URL(raw, origin)` and require same origin.
+- **M3 charged-after-cancel** `mark_order_paid` (0001:566) marks a cancelled order paid with no refund; `cancel_order` doesn't cancel the PaymentIntent; amount mismatch only logs. Queue a refund when status is `cancelled` or amount differs; cancel the intent on cancel.
+- **DB M1** `place_order` (0006:442-615): unlimited unpaid pay-at-stall orders print real tickets → cap open unpaid orders per user (e.g. 3).
+- **DB M2** unpaid online orders never expire and count against coupon limits (0006:403-411) → count only paid / pay-at-stall, and a pg_cron sweep cancelling `awaiting_payment` older than 30 min.
+- Low: L1 `mark_order_paid` `where payment_status <> 'paid'` lets a replayed webhook flip `refunded` back to `paid` (use `= 'unpaid'`); cancel/accept race (lock rows `for update`); no length limits on name/phone/note/table, tip has no cap; `quote_coupon` granted to anon (enumerable codes); `catalog` bucket has no `allowed_mime_types`/`file_size_limit` (staff could host HTML/SVG); staff can move a dish to another truck's category; 0005/0006 tables lack explicit `revoke all ... from anon, authenticated`; stall-login route takes over an existing customer account if the email matches (refuse non-staff accounts); `import "server-only"` in `lib/server/admin-client.ts`; Preview deploys get production keys per `DEPLOY.md:39` (use test keys for Preview); Vercel rate-limit rule for `/api/*` and `submit_support_request`.
+
+**Design check of the live site (desktop + 375 px):** menu loads again (migrations ran), no horizontal overflow, all images have alt text, one h1. Missing: Open Graph / Twitter image and title (shares on WhatsApp/Instagram show no picture), `apple-touch-icon` is an SVG (iPhone "Add to Home Screen" ignores SVG; needs a 180 px PNG), no `robots.txt` / `sitemap.xml`.
+
+**Apps, for launch:**
+- Android release signing: `mobile/android/app/build.gradle.kts` now reads `android/key.properties` (git-ignored) for the owner's upload keystore, falls back to the debug key when absent. The owner must create and keep the keystore; Play refuses debug-signed builds.
+- **Blocker: the Android app still runs on demo data only (B2).** Orders placed in it never reach the trucks. It needs the Supabase repository, sign-in, and Stripe PaymentSheet before store release. Same for iOS.
+
+### 2026-12-29 · B · DONE (Android: the client's combined Home design + the approved app icon)
+
+- **Home** (`mobile/lib/screens/home_screen.dart`) now follows `client-review/combined-home-screen-android.png`: a night band with `table-night` behind the final logo (no hat) and address, white search + Veg box, craving pills, "Every truck. One cart. One payment." with a rail of real dishes (photo, name, truck, price, ember "+ Add"; trucks take turns), then photo truck cards with logo badge and open status, each truck's rail and How it works on white. Removed from Home: truck lot, mascot banner, quick tabs, promo carousel, craving circles (`ui/park_art.dart` is now unused).
+- `AddButton` (`ui/widgets.dart`) gained `ember: true` (ember fill, "+ Add", ember stepper; "Sold out"/"Busy"/"Closed" on dark). New asset `mobile/assets/hero/table-night.jpg` (copy of `web/public/hero/table-night-1280.jpg`).
+- **App icon**: the glowing fork-in-the-O (`client-review/app-icon/open-sky-icon-1024.png`) as the adaptive icon, old-style icons and the Android 12+ splash icon. This replaces the wordmark icon from my entry above.
+- Checked on the emulator (Add, stepper, cart bar, icon in the drawer). `flutter analyze` clean, 18 tests pass. Not committed.
+- **For A (iOS):** same Home and icon for `ios_app/` when you port; `home_screen.dart` and the `AddButton` change are the parts to copy.
