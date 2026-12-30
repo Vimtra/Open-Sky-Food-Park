@@ -59,11 +59,11 @@ Swiggy delivers to homes; Open Sky is a park where people walk up to trucks. So 
 | A2 | **Refunds**: when a truck rejects a paid order (or the admin cancels it), refund through Stripe, fully or for one truck's part | Today a rejected paid order keeps the money with no way back | P1 |
 | A3 | **Order search and filters** (order number, phone, truck, date, status) and an order detail view | Answering "where is my order" | P1 |
 | A4 | **Payout statement per truck** for a date range: items, coupon share, tax, online vs at-truck | How each truck gets paid; depends on the owner's payout decision | P2 (owner) |
-| A5 | **Customers list**: orders, total spent, block a customer | Support and abuse handling | P2 |
+| A5 | **Done 2026-12-30.** **Customers list**: orders, total spent, block a customer | Support and abuse handling | P2 |
 | A6 | **Reply to support messages** from the admin panel (by email) | Messages arrive but cannot be answered from the panel | P2 (needs email, owner) |
 | A7 | **Push or text campaigns** ("Live music tonight, 10% off desserts") | Swiggy pushes offers; we have posters only | P3 (owner) |
-| A8 | **Time-based menus and poster schedules** (lunch menu, weekend poster) | Posters and dishes switch on their own | P3 |
-| A9 | **Activity log**: who changed which price, coupon or login, and when | Accountability once several people use the admin panel | P3 |
+| A8 | **Done 2026-12-30.** **Time-based menus and poster schedules** (lunch menu, weekend poster) | Posters and dishes switch on their own | P3 |
+| A9 | **Done 2026-12-30.** **Activity log**: who changed which price, coupon or login, and when | Accountability once several people use the admin panel | P3 |
 
 ## Not planned (delivery only)
 

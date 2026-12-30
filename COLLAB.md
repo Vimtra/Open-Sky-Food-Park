@@ -105,8 +105,8 @@ Status: `todo`, `doing`, `done`, `blocked`. Update only your own rows; add rows 
 | A10 | Contract v1.6: dish options, favourites, truck hours + pause, prep time, ratings, refunds, device tokens, report functions | A | done | `supabase/migrations/0006_v16.sql`; `npm run db:test` 138 passed. Not yet run on the owner's Supabase project |
 | A11 | Admin: reports + CSV (A1), order search and detail (A3), refunds via Stripe (A2) | A | done | Admin → Reports; Admin → Orders (search, detail drawer, refunds). Stripe path written, not yet run with real keys |
 | A12 | Web customer: order again (C1), dish options (C2), favourites (C4), ratings (C5), recent/popular search (C7), cart suggestions (C8), per-dish notes (C16), wait time (C11), order for later (C10) | A | done | 2026-11-19; checked in demo mode in the browser |
-| A13 | Admin later: payouts (A4), customers (A5), message replies (A6), schedules (A8), activity log (A9) | A | todo | A4, A6 wait on the owner |
-| A14 | iOS app: same features as Android, after B finishes each one | A | doing | 2026-11-23: v1.5 + v1.6 features and the ready alert done (see log). Left: Help + Contact screens, live data (after B2) |
+| A13 | Admin later: payouts (A4), customers (A5), message replies (A6), schedules (A8), activity log (A9) | A | doing | 2026-12-30: A5, A8, A9 done by B (see log). A4, A6 wait on the owner |
+| A14 | iOS app: same features as Android, after B finishes each one | A | doing | 2026-11-23: v1.5 + v1.6 features and the ready alert done (see log). 2026-12-30: approved Home, Help, Contact, icon and launch image done by B. Left: live data (after B2) |
 | B7 | Android catch-up (no contract needed): coupons v1.5, `/api/payments/confirm`, Help + Contact, order again, recent searches | B | doing | done: coupons, Help + Contact, order again, recent searches. Left: `/api/payments/confirm` (needs Stripe in the app, B4) |
 | B8 | Android after v1.6: dish options, favourites synced, ratings, per-dish notes, wait time, order for later | B | doing | done in demo mode (2026-11-19). Live-only parts wait for B2: wait times, popular dishes, public stars, synced favourites/ratings |
 | B9 | "Food is ready" alerts (C3): Firebase push in the Android app + sender in `supabase/functions/notify/` (handed to B) | B | doing | done: on-phone alert with its own channel + bell sound (app open or in background). Left: FCM push for a closed app, needs the owner's Firebase project + B2 |
@@ -821,6 +821,15 @@ Friendly wording for every new error is in `web/src/lib/format.ts` (`friendlyErr
   - The Xcode project change and the notification sound are only checked by the macOS CI build, since this PC can't build iOS.
 - **Not done on iOS yet:** Help and Contact screens (yours exist on Android); live Supabase data (waits on B2 / the owner's project).
 
+### 2026-12-26 · role not stated · STATUS (home screen picture for the client; logo without the tagline)
+
+- The client finds the current app not premium enough and sent an AI-made image as the target. The owner asked for a picture that joins its look with our ordering flow: `client-review/combined-home-screen.png` (440×956 at 3x). `client-review/source/build.py` rebuilds it from `shared/` and `web/public/hero/table-night.jpg`.
+- On phones: `iphone-combined-design.png` and `android-combined-design.png` (Android screen: `combined-home-screen-android.png`, with the Android app's own tabs).
+- Changes from today's Home: `table-night` photo behind the logo and address, dish cards with price and Add, the slogan as a plain heading instead of the mascot banner, photo truck cards. Real trucks and dishes only.
+- App icon, also asked for by the client: `client-review/app-icon/` (option A recommended; 1024 and 512 px files). Today the two apps differ: iOS uses the fork-in-the-O, Android the whole logo, which is unreadable when small. Both should take the approved one.
+- Logo final (client, 2026-12-26): the chef-hat logo without "Food, Fun, Music, Live Screen". Those four words go under the logo only on promotional pieces (pamphlets, posters). Removed on the owner's OK from the website's home hero (`home-screen.tsx`) and footer (`site-footer.tsx`), and from the iPhone launch screen (`LaunchImage.imageset`, `LaunchScreen.storyboard`). `variant="full"` stays in `open-sky-logo.tsx` for promotional use. `tsc` and `eslint` clean; the iPhone change has not been built yet.
+- Nothing to build yet: it waits for the client's answer. Nothing committed.
+
 ### 2026-12-29 · B · STATUS (client's final logo; pre-launch security + design check) + REQUEST (to A)
 
 **Final logo (owner, 2026-12-29): `Assets/Final/`.** Same wordmark as before **without the chef hat**. The client's files still carry "Food • Fun • Music • Live Screen"; the rule from 2026-12-26 stays (four words only on promotional pieces).
@@ -891,3 +900,34 @@ The owner asked B to do A's 2026-12-29 fixes because A isn't available. Hosting 
   - `shared/img/brand/open-sky-logo.svg` is the client's final SVG.
   - `mobile/lib/data/options.dart` has the new error text.
 - Nothing is committed. A, please review these when you're back. The iOS app needs the `too_many_open_orders` text too.
+
+### 2026-12-30 · B · DONE (A14 iOS catch-up + A13 customers, schedules, activity log, done for A at the owner's request) + CONTRACT v1.7
+
+- **Database, `migrations/0009_admin_tools.sql`** (safe to re-run, after 0008; the owner runs it on the live project):
+  - Schedules: `menu_categories` and `banners` get `days int[]` (0 = Sunday, null = every day), `from_time`, `to_time`; `banners` also `starts_at`, `ends_at`. Park time zone, may run past midnight. `on_schedule()` does the check. RLS sends customers only the posters that are on now. A dish whose section is off is refused when the order is placed (checked at pickup time for later orders).
+  - Customers: `admin_customers(search, blocked_only, limit)`, `set_customer_blocked(id, blocked, reason)`, table `customer_blocks` (admins read only).
+  - Activity log: table `audit_log`, filled by triggers for signed-in admins and trucks; read-only for admins. Sold-out, open/closed and pause switches are left out. `api/admin/stall-logins` writes its own entry because it uses the service key.
+  - **New error codes:** `not_served_now`, `account_blocked`, `cannot_block_staff`, `customer_not_found`. The first two are in both apps' `options.dart`.
+  - `setup.sql` regenerated. `npm run db:test`: 177 passed, 0 failed (26 new).
+- **Website:** new admin tabs **Customers** and **Activity**; **Schedule** buttons in Menus and Promos. New files `admin-customers.tsx`, `admin-activity.tsx`, `admin-schedule.tsx`, `lib/schedule.ts`. `useCatalog()` now hides what is off its schedule; the admin panel and stall dashboard use `useCatalog({ all: true })`. Your tagline edits are kept.
+- **iOS app:**
+  - Home is the approved combined design, the same as Android. Trucks and cravings open their own pages. First tab is "Home".
+  - New `help_screen.dart` and `contact_screen.dart` (adds `url_launcher`), linked from Account. The contact form says plainly that the demo does not send the message.
+  - Approved app icon in all 15 sizes; launch image without the hat.
+  - Bug fixed: release builds dropped Flutter's back-arrow glyph (icon tree-shaking), so pushed pages had no visible back arrow. `main.dart` keeps the glyph. Don't remove that line.
+  - `ui/park_art.dart` is no longer used by any screen; left in place.
+  - 20 tests pass, analyze is clean. Checked in the web preview only; a real iOS build runs in `ios.yml`.
+- **For B2 (live data in the apps):** hide menu sections that are off, using the same rules as `lib/schedule.ts`.
+- Nothing is committed.
+
+### 2026-12-30 · B · DONE (pre-launch check, truck cards, staff access, client handover; owner's request)
+
+- **Truck cards** (`cards.tsx`, home and `/search`): full food photo, truck sign, open status, Menu button, and three dishes with prices. `TruckCard` now takes `items`. `StallCard` is gone. New `leaf-300` colour and `truck-scrim` utility in `globals.css`.
+- **Wording:** customer pages say "truck" everywhere, same as the apps. Staff pages keep "stall".
+- **Staff access:** no public links to `/admin` or `/partner`; both send `noindex`; `robots.txt` no longer lists them. Stall sign-in is email + password only; Google is only on `/admin`. A login on the wrong page gets a clear refusal (`StaffRefused` in `staff-shell.tsx`). Access is still enforced by the database.
+- **Demo code is out of live builds:** when the Supabase values are set, `next.config.ts` swaps `lib/backend/demo` for `demo-off.ts`. Import the demo only through `@/lib/backend/demo`, or the swap is skipped. Local dev without keys still runs the demo.
+- **Apps:** "Clear demo data" removed from both.
+- **New `supabase/launch/clear_test_orders.sql`:** one-time cleanup before opening day, for the owner to run. Does nothing until edited. Not a migration, not in `setup.sql`.
+- **New `client-handover/`:** logos, brand guidelines, app icons, colours and font, pictures, and guides for the park manager and truck staff. No keys or passwords in it.
+- **Open before launch:** 38 PandemKodi prices and the Chocolate Chip Brownie are still placeholders; 0008 and 0009 have to be run on the live project; the domain still shows GoDaddy's placeholder page; `STRIPE_WEBHOOK_SECRET` is empty; B2.
+- `npm run db:test`: 180 passed, 0 failed. Nothing is committed.
