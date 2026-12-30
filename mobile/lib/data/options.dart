@@ -88,6 +88,7 @@ const errorText = <String, String>{
   'table_required': 'Enter your table number.',
   'table_service_unavailable': 'Table service is off right now. Choose pickup instead.',
   'cart_empty': 'Your cart is empty.',
+  'too_many_open_orders': 'You have a few orders waiting at the trucks already. Collect or cancel one, or pay online.',
   'item_not_found': 'An item in your cart is no longer on the menu. Remove it and try again.',
   'bad_quantity': 'One of the quantities is not valid.',
   'item_unavailable': 'An item in your cart just sold out. Remove it and try again.',

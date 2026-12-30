@@ -5,15 +5,15 @@ import { cn } from "../ui";
 import { SKY_PEN, SKY_PEN_WIDTH } from "./sky-pen";
 
 /*
- * Open Sky Food Park wordmark, built from the owner's Assets/Open Sky Food Park Logo-01.svg.
- * Inline so each part can animate; the chef hat is the PNG the original embeds (public/brand/chef-hat.png).
- * "full" includes the tagline row; "compact" stops under FOOD PARK for headers.
+ * Open Sky Food Park wordmark: the client's final logo (Assets/Final, 2026-12-29), which drops the chef hat.
+ * Inline so each part can animate.
+ * "compact" is the official logo: it stops under FOOD PARK. "full" adds the tagline row, for promotional pieces only.
  * The wordmark is white, so it only works on dark (night) surfaces.
  */
 const RAMP = ["#fff33b", "#fee62d", "#fdd51b", "#fdca0f", "#fdc70c", "#f3903f", "#ed683c", "#e93e3a"];
 const AT = [0, 0.04, 0.12, 0.2, 0.28, 0.67, 0.89, 1];
 
-const VIEW = { full: "70 670 1860 900", compact: "70 670 1860 800" } as const;
+const VIEW = { full: "70 850 1860 715", compact: "70 850 1860 625" } as const;
 
 export function OpenSkyLogo({
   variant = "compact",
@@ -22,7 +22,7 @@ export function OpenSkyLogo({
   title = "Open Sky Food Park",
 }: {
   variant?: keyof typeof VIEW;
-  /** Plays the one-time intro (letters rise, hat drops, Sky paints in, tagline lights up). */
+  /** Plays the one-time intro (letters rise, Sky paints in, tagline lights up). */
   animate?: boolean;
   className?: string;
   title?: string;
@@ -72,14 +72,8 @@ export function OpenSkyLogo({
             <rect className="lg-pen-done" fill="#fff" x="1100" y="850" width="900" height="550" />
           </mask>
         )}
-        <clipPath id={`${uid}-hat`}>
-          <path d="M224.94,895.21c1.8-23.4-12.15-42.75-12.15-42.75,29.25,13.95,31.05,37.35,31.05,37.35,51.75-34.65,112.95-34.65,112.95-34.65,66.15,0,103.05,24.75,103.05,24.75l4.95-26.55c28.8-10.35,41.4-33.75,41.4-33.75,33.3-53.1-15.3-86.4-15.3-86.4-67.5-32.85-102.6,28.35-102.6,28.35-.45-7.2,6.75-22.95,6.75-22.95-31.5-42.75-96.75-28.8-96.75-28.8-63,17.55-72,72-72,72l12.6,17.1c-86.4-47.7-122.57,31.5-122.57,31.5-21.32,58.95,36.62,82.34,36.62,82.34,17.1,6.74,39.15,4.06,39.15,4.06v15.3c-27,1.35-41.85-2.25-41.85-2.25-89.55-24.75-58.95-108-58.95-108,38.25-77.85,117-58.05,117-58.05,23.85-63,75.6-74.7,75.6-74.7,76.95-24.3,120.6,27.45,120.6,27.45,84.6-47.7,127.8,24.3,127.8,24.3,42.3,88.65-49.95,126-49.95,126l-2.25,56.7c-142.65-97.2-260.7,12.6-260.7,12.6l5.55-40.95Z" />
-        </clipPath>
       </defs>
 
-      <g className="lg-hat" clipPath={`url(#${uid}-hat)`}>
-        <image href="/brand/chef-hat.png" width="958" height="534" transform="translate(84.96 681.12) scale(.48)" />
-      </g>
 
       <g fill="#fff">
         <path className="lg-letter" style={{ "--i": 0 } as CSSProperties} d="M395.42,914.79c-129.6-18-224.1,89.1-224.1,89.1-56.7,72.3-54.9,137.1-54.9,137.1-3,91.2,63.9,132,63.9,132,79.2,54.9,176.4,18.9,176.4,18.9,135.9-47.7,159.3-178.2,159.3-178.2,42.3-178.2-120.6-198.9-120.6-198.9ZM439.22,1139.19s-21.6,58.5-65.7,90c0,0-52.02,47.33-103.34,35.32l32.76-83.77s3.45-10.65,15.45-12.3c0,0,23.4.9,39.9-28.95l42.15-105.45s3.15-13.35-8.1-4.5l-47.55,84s-10.39,8.4-9.32-4.05l37.22-83.7s3.9-15-7.8-5.1l-49.2,85.05s-9.15,5.25-8.25-4.95l37.35-83.48s2.55-12.37-8.25-3.97l-53.1,85.95-10.35,20.25s-5.4,17.55,3.75,30.3c0,0,12.75,12.3,3.45,22.2l-44.85,81-.14.15c-12.41-6.22-25.41-15.92-32.33-30.75,0,0-34.8-43.65-6.15-122.85,0,0,20.16-96.74,122.86-137.4,0,0,59.54-30.6,109.34,11.4,0,0,25.95,23.4,28.2,65.25,0,0,4.5,50.4-18,100.35Z" />

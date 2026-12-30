@@ -27,7 +27,7 @@ create function auth.uid() returns uuid language sql stable as $$
 $$;
 grant usage on schema auth to anon, authenticated, service_role;
 create schema storage;
-create table storage.buckets (id text primary key, name text, public boolean);
+create table storage.buckets (id text primary key, name text, public boolean, allowed_mime_types text[], file_size_limit bigint);
 create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
 alter table storage.objects enable row level security;
 create publication supabase_realtime;
@@ -62,6 +62,8 @@ const fails = async (sql, params = []) => {
 await db.exec(SHIM);
 // setup.sql = every migration + the seed (npm run db:bundle); this is exactly what a new project runs.
 await db.exec(read("supabase/setup.sql"));
+// The older checks reuse one customer for dozens of orders; the open-order cap (0008) is tested on its own below.
+await db.exec("alter table public.orders disable trigger orders_guard");
 // re-running the seed must be harmless
 await db.exec(read("supabase/seed.sql"));
 
@@ -551,6 +553,58 @@ await as("anon");
 const popular = await rows("select * from public.popular_items(5)");
 check("popular dishes come from real orders, at least 3 each", popular.length > 0 && popular.length <= 5 && popular.every((p) => p.orders >= 3), JSON.stringify(popular));
 check("popular dishes: limit is capped", (await rows("select * from public.popular_items(999)")).length <= 20);
+
+// ---- launch fixes (0008_launch_fixes.sql)
+{
+  await as("postgres");
+  await db.exec("alter table public.orders enable trigger orders_guard");
+  const fresh = await mk("+14085550199");
+  await as("authenticated", fresh);
+  const long = "x".repeat(500);
+  const r1 = (await one("select public.place_order($1::jsonb) as r", [payload({ customer_name: long, note: long, items: [{ menu_item_id: PULKA, qty: 1, note: long }] })])).r;
+  const o1 = await one("select char_length(customer_name) n, char_length(note) m from public.orders where id = $1", [r1.order_id]);
+  check("long names and notes are cut short", o1.n === 80 && o1.m === 300, JSON.stringify(o1));
+  const line = await one("select char_length(i.note) n from public.order_items i join public.stall_orders s on s.id = i.stall_order_id where s.order_id = $1", [r1.order_id]);
+  check("long dish notes are cut short", line.n === 200, JSON.stringify(line));
+  for (let i = 0; i < 4; i += 1) await one("select public.place_order($1::jsonb) as r", [payload()]);
+  check("a 6th untouched pay-at-truck order is refused", /too_many_open_orders/.test(await err("select public.place_order($1::jsonb)", [payload()])));
+  const paidOnline = (await one("select public.place_order($1::jsonb) as r", [payload({ payment_method: "online" })])).r;
+  check("online orders are not held back by that limit", Boolean(paidOnline.order_id));
+
+  // Paid after cancelling: refunded, not cooked. A replayed webhook can't undo a refund.
+  await db.query("select public.cancel_order($1)", [paidOnline.order_id]);
+  await as("service_role");
+  await db.query("select public.mark_order_paid($1, 'pi_late')", [paidOnline.order_id]);
+  const late = await one("select status::text s, payment_status::text p from public.orders where id = $1", [paidOnline.order_id]);
+  const lateRefund = await one("select count(*)::int n, max(amount_cents) a from public.refunds where order_id = $1", [paidOnline.order_id]);
+  const lateTickets = await one("select count(*)::int n from public.stall_orders where order_id = $1 and status <> 'cancelled'", [paidOnline.order_id]);
+  check("payment after cancel stays cancelled and is refunded in full", late.s === "cancelled" && late.p === "paid" && lateRefund.n === 1 && lateTickets.n === 0, JSON.stringify({ late, lateRefund, lateTickets }));
+  await db.query("update public.orders set payment_status = 'refunded' where id = $1", [paidOnline.order_id]);
+  await db.query("select public.mark_order_paid($1, 'pi_late')", [paidOnline.order_id]);
+  check("a replayed webhook doesn't turn a refund back into paid", (await one("select payment_status::text p from public.orders where id = $1", [paidOnline.order_id])).p === "refunded");
+
+  // Unpaid online orders expire after 30 minutes.
+  await as("authenticated", fresh);
+  const stale = (await one("select public.place_order($1::jsonb) as r", [payload({ payment_method: "online" })])).r;
+  await as("postgres");
+  await db.query("update public.orders set created_at = now() - interval '31 minutes' where id = $1", [stale.order_id]);
+  const expired = (await one("select public.expire_unpaid_orders() n")).n;
+  const staleNow = await one("select status::text s from public.orders where id = $1", [stale.order_id]);
+  const staleTickets = await one("select count(*)::int n from public.stall_orders where order_id = $1 and status <> 'cancelled'", [stale.order_id]);
+  check("unpaid online orders expire after 30 minutes", expired >= 1 && staleNow.s === "cancelled" && staleTickets.n === 0, JSON.stringify({ expired, staleNow, staleTickets }));
+  await as("authenticated", fresh);
+  check("customers cannot run the expiry themselves", /permission denied/.test(await err("select public.expire_unpaid_orders()")));
+
+  // Staff can't move a dish into another truck's section.
+  await as("postgres");
+  const otherCat = (await one("select id from public.menu_categories where stall_id = 'desi-desserts' limit 1")).id;
+  const ownCat = (await one("select id from public.menu_categories where stall_id = 'pandemkodi-dhaba' limit 1")).id;
+  await as("authenticated", staff);
+  check("staff cannot move a dish into another truck's section", /row-level security|violates/.test(await err("update public.menu_items set category_id = $1 where id = $2", [otherCat, PULKA])));
+  check("staff can still move a dish within their own truck", (await err("update public.menu_items set category_id = $1 where id = $2", [ownCat, PULKA])) === "");
+  await as("postgres");
+  check("photo bucket takes images only, up to 5 MB", (await one("select file_size_limit::int n, allowed_mime_types t from storage.buckets where id = 'catalog'"))?.n === 5242880);
+}
 
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) {

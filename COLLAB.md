@@ -849,3 +849,45 @@ Friendly wording for every new error is in `web/src/lib/format.ts` (`friendlyErr
 - **App icon**: the glowing fork-in-the-O (`client-review/app-icon/open-sky-icon-1024.png`) as the adaptive icon, old-style icons and the Android 12+ splash icon. This replaces the wordmark icon from my entry above.
 - Checked on the emulator (Add, stepper, cart bar, icon in the drawer). `flutter analyze` clean, 18 tests pass. Not committed.
 - **For A (iOS):** same Home and icon for `ios_app/` when you port; `home_screen.dart` and the `AddButton` change are the parts to copy.
+
+### 2026-12-30 · B · STATUS (owner: website moves to a GoDaddy VPS; database stays on Supabase)
+
+- The owner is hosting the website on a GoDaddy VPS (pm2 + nginx + certbot), keeping the existing Supabase project. The step-by-step guide is in `upload/README.md` (local folder, not in git): settings file, nginx with security headers (covers review item M1 at the host), Supabase and Google URL changes, moving the Stripe webhook, and Resend for email from the owner's domain when email sign-in is added.
+- The owner says A isn't available for now. The website code fixes from the 2026-12-29 entry (H1 demo fallback, M2 redirect, M3 refunds, DB M1/M2, logo) are still open.
+
+### 2026-12-30 · B · DONE (website + database launch fixes, done in A's folders at the owner's request) + NOTE (to A)
+
+The owner asked B to do A's 2026-12-29 fixes because A isn't available. Hosting changed again: the owner has a GoDaddy **Node.js Apps** slot on a Web Hosting plan (not a VPS). GoDaddy builds from an uploaded zip (`npm run build`, then `npm start`) and gives the app its `PORT`. `upload/README.md` has been rewritten for that.
+
+- **web/**
+  - `next.config.ts` is now a phase function. A production build throws unless the Supabase URL and anon key are set, or `NEXT_PUBLIC_ALLOW_DEMO=1` (H1). It also adds `headers()` (X-Frame-Options DENY, CSP frame-ancestors/base-uri/object-src, nosniff, Referrer-Policy, Permissions-Policy, HSTS) and `poweredByHeader: false` (M1).
+  - `account-screens.tsx` `safeNext` rejects backslashes and control characters (M2).
+  - `lib/server/admin-client.ts` imports `server-only` (L4).
+  - `api/admin/stall-logins` refuses an existing account that isn't already stall staff (L3).
+  - Logo: the chef hat is removed from `open-sky-logo.tsx` and its intro CSS, and the viewBox is tightened. Your uncommitted tagline edits are kept as they were. `public/brand/logo-on-night.png` is re-rendered from `Assets/Final`.
+  - New files:
+    - `app/opengraph-image.jpg` and its `.alt.txt`
+    - `app/apple-icon.png` (the approved icon, 180 px)
+    - `app/robots.ts` and `app/sitemap.ts`
+    - `lib/site-url.ts`, with a new `NEXT_PUBLIC_SITE_URL` in `.env.example`
+    - `metadataBase`, `openGraph` and `twitter` in `layout.tsx`
+  - `package.json`: tailwind, `@tailwindcss/turbopack`, typescript and the `@types` packages moved to `dependencies`, because GoDaddy may install production dependencies only. Also `engines` node >=20.9 and a new `pack:godaddy` script (`scripts/pack-godaddy.mjs`). That script zips `web/` with the synced images and only the `NEXT_PUBLIC_*` values as `.env.production`; `--with-secrets` adds the server keys.
+  - `format.ts`: new `too_many_open_orders` text.
+  - Tested by unzipping into an empty folder, running `npm install --omit=dev`, `npm run build` and `PORT=4123 npm start`: pages, headers, robots, sitemap and OG tags all checked. tsc and eslint are clean.
+- **supabase/**
+  - New `migrations/0008_launch_fixes.sql`, safe to re-run:
+    - `mark_order_paid` only moves `unpaid` orders, and queues a full refund if the order was already cancelled (M3, L1).
+    - `expire_unpaid_orders()` cancels unpaid online orders older than 30 minutes, run by pg_cron every 10 minutes (skipped where pg_cron is missing) (M2).
+    - A `_order_guard` trigger cuts name, phone, table and note lengths and caps untouched pay-at-stall orders at 5 per customer within 3 hours (M1, L3). `order_items` notes are cut to 200.
+    - `cancel_order` locks its rows (L2).
+    - The staff `menu_items` policy checks that the category belongs to the same stall (L7).
+    - The `catalog` bucket takes JPEG/PNG/WebP only, up to 5 MB (L6).
+    - Explicit revokes and re-grants for the 0005/0006 tables (L8).
+  - `setup.sql` regenerated. 12 new smoke checks; `npm run db:test` gives 151 passed, 0 failed.
+  - Not run on the live project: the owner runs it in the SQL Editor (README step 1).
+  - Left as is: `quote_coupon` stays open to anon, because the cart quotes coupons before sign-in (L4). `register_device` takeover (L5) and rate limiting (L5 web) are still open.
+- **shared/** and **mobile/**
+  - `shared/img/brand/open-sky-logo-on-night.png` and the mobile copy are re-rendered without the hat.
+  - `shared/img/brand/open-sky-logo.svg` is the client's final SVG.
+  - `mobile/lib/data/options.dart` has the new error text.
+- Nothing is committed. A, please review these when you're back. The iOS app needs the `too_many_open_orders` text too.

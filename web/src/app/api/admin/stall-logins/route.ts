@@ -68,6 +68,8 @@ export async function POST(request: Request) {
     if (user) {
       const { data: profile } = await db.from("profiles").select("role").eq("id", user.id).maybeSingle();
       if (profile?.role === "admin") return fail(409, "That email is the park admin's account. Use a different email for the stall.");
+      // Never turn a customer's own account into a stall login (one typo would take it over).
+      if (profile?.role !== "stall_staff") return fail(409, "That email already belongs to a customer account. Use a different email for the stall.");
       const { data: other } = await db.from("stall_staff").select("stall_id").eq("user_id", user.id).neq("stall_id", stallId);
       if (other?.length) return fail(409, "login_taken");
       const { error } = await db.auth.admin.updateUserById(user.id, { password });

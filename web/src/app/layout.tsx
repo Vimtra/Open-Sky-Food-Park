@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree, Montserrat } from "next/font/google";
 import { Providers } from "@/components/providers";
+import { siteUrl } from "@/lib/site-url";
 import "./globals.css";
 
 const figtree = Figtree({
@@ -24,7 +25,16 @@ export const metadata: Metadata = {
   },
   description:
     "Order from the food trucks at Open Sky Food Park in Milpitas. One cart across every stall, pay once, and collect with your token or have it brought to your table.",
-  icons: { icon: "/brand/icon.svg", apple: "/brand/icon.svg" },
+  metadataBase: new URL(siteUrl),
+  icons: { icon: "/brand/icon.svg" }, // the iPhone home-screen icon is app/apple-icon.png
+  // Link previews on WhatsApp, Instagram, iMessage etc. use app/opengraph-image.jpg.
+  openGraph: {
+    type: "website",
+    siteName: "Open Sky Food Park",
+    title: "Open Sky Food Park · Order from every truck",
+    description: "Every truck. One cart. One payment. Order from the food trucks at Open Sky Food Park in Milpitas.",
+  },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

@@ -1,6 +1,7 @@
 // Server-only helper for admin routes: checks the caller is a park admin, then returns a
 // Supabase client with the service key. Never import this from browser code.
 
+import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export const fail = (status: number, error: string) => Response.json({ error }, { status });

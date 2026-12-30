@@ -153,6 +153,7 @@ const errorText: Record<string, string> = {
   bad_prep_time: "Prep time must be 1 to 120 minutes.",
   bad_range: "Pick a date range of up to one year.",
   already_in_progress: "A stall has already started on this order, so it can no longer be cancelled.",
+  too_many_open_orders: "You have a few orders waiting at the trucks already. Collect or cancel one, or pay online.",
   not_found: "We could not find that order.",
   forbidden: "You do not have access to do that.",
   invalid_transition: "That order has already moved on. Refresh to see its current status.",

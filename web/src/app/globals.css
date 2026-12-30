@@ -276,18 +276,14 @@
 }
 
 /* Logo intro (OpenSkyLogo animate): one orchestrated ~1.7s sequence, played once.
-   Letters rise, the chef hat drops onto the O, "Sky" and the swoosh paint in, sparks pop,
+   Letters rise, "Sky" and the swoosh paint in, sparks pop,
    the dashes draw outward, FOOD PARK settles, then the tagline dots switch on like string lights. */
-.logo-intro :is(.lg-letter, .lg-hat, .lg-spark, .lg-dash-l, .lg-dash-r) {
+.logo-intro :is(.lg-letter, .lg-spark, .lg-dash-l, .lg-dash-r) {
   transform-box: fill-box;
 }
 .logo-intro .lg-letter {
   transform-origin: 50% 100%;
   animation: lg-rise 650ms var(--ease-enter) calc(150ms + var(--i) * 60ms) both;
-}
-.logo-intro .lg-hat {
-  transform-origin: 50% 100%;
-  animation: lg-drop 750ms var(--ease-enter) 380ms both;
 }
 /* "Sky" writes itself on like After Effects auto-fill: thick pen strokes along the letters'
    centre line (sky-pen.ts) draw into a mask over the fill, left to right, 520ms -> ~1350ms. */
@@ -333,15 +329,6 @@
     opacity: 0;
     transform: translateY(40px) scale(0.95);
     filter: blur(6px);
-  }
-}
-@keyframes lg-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-120px) rotate(-10deg);
-  }
-  70% {
-    transform: translateY(6px) rotate(2deg);
   }
 }
 @keyframes lg-wipe {

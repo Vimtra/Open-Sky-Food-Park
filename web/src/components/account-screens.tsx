@@ -15,7 +15,9 @@ import { CustomerSignIn } from "./sign-in";
 import { Button, ButtonLink, Container, EmptyState, Field, inputClass, Notice } from "./ui";
 
 /** Only same-site paths are accepted as a post-sign-in destination. */
-const safeNext = (raw: string | null) => (raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : null);
+// Browsers read "/\evil.com" as "//evil.com", so backslashes and control characters are refused too.
+const safeNext = (raw: string | null) =>
+  raw && raw.startsWith("/") && !raw.startsWith("//") && !/[\\\u0000-\u001f\u007f]/.test(raw) ? raw : null;
 
 export function AccountScreen() {
   const router = useRouter();
