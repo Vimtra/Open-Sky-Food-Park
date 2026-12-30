@@ -115,32 +115,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 28),
           _heading('Help'),
           _row(Icons.slideshow_outlined, 'Replay the welcome tour', () => afterSignIn(context, isNew: true)),
-          if (AppState.demo) ...[
-            const SizedBox(height: 28),
-            _heading('Demo data'),
-            Text('Clears the cart, orders, account and token numbers on this phone.', style: OsText.small),
-            const SizedBox(height: 10),
-            OutlinedButton(
-              onPressed: () async {
-                final yes = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Clear demo data?'),
-                    content: const Text('This removes everything the app saved on this phone. It cannot be undone.'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                      TextButton(onPressed: () => Navigator.pop(ctx, true), style: TextButton.styleFrom(foregroundColor: OsColors.chili600), child: const Text('Clear')),
-                    ],
-                  ),
-                );
-                if (yes != true || !context.mounted) return;
-                await app.clearDemoData();
-                if (context.mounted) Navigator.of(context).pop();
-              },
-              style: OutlinedButton.styleFrom(foregroundColor: OsColors.chili600),
-              child: const Text('Clear demo data'),
-            ),
-          ],
           if (account != null) ...[
             const SizedBox(height: 28),
             OutlinedButton.icon(

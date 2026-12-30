@@ -46,6 +46,7 @@ class OpenSkyApp extends StatelessWidget {
             navTitleTextStyle: OsText.bodyStrong,
             navLargeTitleTextStyle: OsText.weight(OsText.display, 800).copyWith(fontSize: 32),
             actionTextStyle: OsText.weight(OsText.body, 600).copyWith(color: OsColors.ember700),
+            navActionTextStyle: OsText.weight(OsText.body, 600).copyWith(color: OsColors.ember700),
             tabLabelTextStyle: OsText.weight(OsText.caption, 700).copyWith(fontSize: 10.5),
           ),
         ),
@@ -103,7 +104,7 @@ class _ShellState extends State<Shell> {
             height: 54,
             onTap: (_) => HapticFeedback.selectionClick(),
             items: [
-              item(CupertinoIcons.house, CupertinoIcons.house_fill, 'Food'),
+              item(CupertinoIcons.house, CupertinoIcons.house_fill, 'Home'),
               item(CupertinoIcons.search, CupertinoIcons.search, 'Search'),
               item(CupertinoIcons.bag, CupertinoIcons.bag_fill, 'Cart', badge: state.count),
               item(CupertinoIcons.doc_text, CupertinoIcons.doc_text_fill, 'Orders', dot: ready > 0),
@@ -118,6 +119,9 @@ class _ShellState extends State<Shell> {
             },
           ),
         ),
+        // Release builds drop icons no Icon() uses. The navigation bar draws its back arrow from
+        // this glyph by code point, so without this line the arrow is invisible in the App Store build.
+        const Offstage(child: Icon(CupertinoIcons.back)),
         _CartBar(browsing: _tabs.index <= 1, onOpen: () => _tabs.index = 2),
       ],
     );
@@ -202,11 +206,15 @@ class _CartBar extends StatelessWidget {
                       child: Text(
                         '${plural(count, 'item')} · ${money(state.itemTotalCents)}',
                         key: ValueKey(count),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: OsText.weight(OsText.bodyStrong, 800).copyWith(color: OsColors.night900, fontFeatures: OsText.tabular),
                       ),
                     ),
                     Text(
                       stalls > 1 ? 'From $stalls trucks, one checkout' : (stalls == 1 ? 'From ${state.groups.first.stall.name}' : ''),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: OsText.weight(OsText.caption, 700).copyWith(color: const Color(0xBF0B1230)),
                     ),
                   ],

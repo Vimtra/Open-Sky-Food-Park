@@ -1,6 +1,3 @@
-import 'dart:async';
-import 'dart:math';
-
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -9,73 +6,71 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import '../theme/tokens.dart';
 import '../ui/kit.dart';
-import '../ui/park_art.dart';
 import 'account_screen.dart';
 import 'dish_sheet.dart';
 import 'search_screen.dart';
 
-/// Home. A night-sky band on top with the trucks as big tabs (All · each truck), a search bar
-/// with rotating dish hints, a VEG switch, filter chips and a poster carousel. Below it, either
-/// the whole park (cravings, rails, trucks) or the chosen truck's menu.
-class HomeScreen extends StatefulWidget {
+void openTruck(BuildContext context, Stall stall) =>
+    Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => TruckScreen(stallId: stall.id)));
+
+/// Home, the client's approved design (client-review/combined-home-screen.png): a night band with
+/// the table photo behind the logo, search + Veg, craving pills and a rail of real dishes with
+/// price and Add; then photo truck cards and dish rails on white. Same as the Android app.
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
-
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  final _scroll = ScrollController();
-
-  /// null = all trucks.
-  String? _stallId;
-
-  /// A craving slug (all trucks) or a menu category id (one truck). null = everything.
-  String? _filter;
-
-  void _pickStall(String? id) {
-    if (id == _stallId) return;
-    HapticFeedback.selectionClick();
-    setState(() {
-      _stallId = id;
-      _filter = null;
-    });
-    if (_scroll.hasClients) _scroll.animateTo(0, duration: OsMotion.page, curve: OsMotion.move);
-  }
-
-  void _pickFilter(String? f) {
-    HapticFeedback.selectionClick();
-    setState(() => _filter = f == _filter ? null : f);
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final cat = state.catalog;
-    final stall = _stallId == null ? null : cat.stallById[_stallId];
+    bool shown(MenuItem m) => state.vegOk(m) && m.imageUrl != null;
+
+    // Band rail: the park's combo banners first, then featured dishes (real items only).
+    final picks = <MenuItem>[
+      for (final b in cat.banners)
+        if (cat.itemById[b.menuItemId] case final m? when shown(m)) m,
+    ];
+    void fill(Iterable<MenuItem> from) {
+      for (final m in from) {
+        if (picks.length >= 8) return;
+        if (!picks.any((x) => x.id == m.id)) picks.add(m);
+      }
+    }
+
+    fill(cat.items.where((m) => m.isFeatured && shown(m)));
+    if (picks.length < 3) fill(cat.items.where(shown));
+
+    // Take turns between trucks so the rail shows the whole park, not one menu.
+    final byStall = <String, List<MenuItem>>{};
+    for (final m in picks) {
+      byStall.putIfAbsent(m.stallId, () => []).add(m);
+    }
+    final rail = <MenuItem>[];
+    for (var i = 0; rail.length < picks.length; i++) {
+      for (final l in byStall.values) {
+        if (i < l.length) rail.add(l[i]);
+      }
+    }
+
+    final hearts = cat.items.where((m) => state.isFavouriteItem(m.id)).toList();
 
     return CupertinoPageScaffold(
       backgroundColor: OsColors.surface0,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
         child: CustomScrollView(
-          controller: _scroll,
           slivers: [
-            SliverToBoxAdapter(
-              child: _NightBand(
-                stallId: _stallId,
-                filter: _filter,
-                onStall: _pickStall,
-                onFilter: _pickFilter,
-              ),
-            ),
-            if (stall == null) ..._parkBody(context, state) else ..._truckBody(context, state, stall),
+            SliverToBoxAdapter(child: _NightBand(picks: rail)),
+            if (cat.park.announcement != null) SliverToBoxAdapter(child: _Notice(cat.park.announcement!)),
+            if (!cat.park.orderingEnabled)
+              const SliverToBoxAdapter(child: _Notice('The park is not taking online orders right now. You can still browse the menus.')),
+            const SliverToBoxAdapter(child: SectionTitle('Trucks at the park')),
+            SliverToBoxAdapter(child: _Trucks(stalls: cat.stalls)),
+            if (hearts.isNotEmpty) ...[
+              const SliverToBoxAdapter(child: SectionTitle('Your favourites')),
+              SliverToBoxAdapter(child: _DishRail(items: hearts)),
+            ],
+            for (final s in cat.stalls) ..._stallRail(context, cat, s, shown),
             SliverToBoxAdapter(child: _Signoff(bottomInset: MediaQuery.paddingOf(context).bottom)),
           ],
         ),
@@ -83,331 +78,238 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ---------------------------------------------------------------- all trucks
-
-  List<Widget> _parkBody(BuildContext context, AppState state) {
-    final cat = state.catalog;
-    if (_filter != null) {
-      final craving = cat.cravings.where((c) => c.slug == _filter).firstOrNull;
-      final items = cat.items.where((m) => m.craving == _filter && state.vegOk(m)).toList();
-      return [
-        SliverToBoxAdapter(child: SectionTitle(craving?.name ?? 'Dishes', action: 'Clear', onAction: () => _pickFilter(null))),
-        _DishGrid(items: items),
-      ];
-    }
-
-    final featured = cat.items.where((m) => m.isFeatured && m.imageUrl != null && state.vegOk(m)).toList();
-    final under10 = cat.items.where((m) => m.priceCents < 1000 && m.imageUrl != null && m.isAvailable && state.vegOk(m)).toList()
-      ..sort((a, b) => a.priceCents.compareTo(b.priceCents));
-    final hearts = cat.items.where((m) => state.isFavouriteItem(m.id)).toList();
-
+  List<Widget> _stallRail(BuildContext context, Catalog cat, Stall s, bool Function(MenuItem) shown) {
+    final list = (cat.itemsByStall[s.id] ?? const <MenuItem>[]).where(shown).toList()
+      ..sort((a, b) => (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0));
+    if (list.isEmpty) return const [];
     return [
-      if (cat.park.announcement != null)
-        SliverToBoxAdapter(
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: OsColors.ember50, borderRadius: BorderRadius.circular(OsRadius.lg)),
-            child: Row(children: [
-              const Icon(CupertinoIcons.speaker_2_fill, color: OsColors.ember700, size: 18),
-              const SizedBox(width: 10),
-              Expanded(child: Text(cat.park.announcement!, style: OsText.label)),
-            ]),
-          ),
-        ),
-      const SliverToBoxAdapter(child: SectionTitle("What's on your mind?")),
-      SliverToBoxAdapter(child: _CravingGrid(onPick: _pickFilter)),
-      if (hearts.isNotEmpty) ...[
-        const SliverToBoxAdapter(child: SectionTitle('Your favourites')),
-        SliverToBoxAdapter(child: _DishRail(items: hearts)),
-      ],
-      const SliverToBoxAdapter(child: SectionTitle('Fresh off the trucks')),
-      SliverToBoxAdapter(child: _DishRail(items: featured)),
-      SliverToBoxAdapter(child: SectionTitle('Trucks at Open Sky', action: '${cat.stalls.where((s) => s.isOpen).length} open')),
-      SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        sliver: SliverList.separated(
-          itemCount: cat.stalls.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 16),
-          itemBuilder: (_, i) => _TruckCard(stall: cat.stalls[i], onTap: () => _pickStall(cat.stalls[i].id)),
-        ),
-      ),
-      if (under10.isNotEmpty) ...[
-        const SliverToBoxAdapter(child: SectionTitle('Under \$10')),
-        SliverToBoxAdapter(child: _DishRail(items: under10.take(12).toList())),
-      ],
+      SliverToBoxAdapter(child: SectionTitle('From ${s.name}', action: 'Full menu', onAction: () => openTruck(context, s))),
+      SliverToBoxAdapter(child: _DishRail(items: list.take(10).toList())),
     ];
   }
+}
 
-  // ---------------------------------------------------------------- one truck
+class _Notice extends StatelessWidget {
+  const _Notice(this.text);
+  final String text;
 
-  List<Widget> _truckBody(BuildContext context, AppState state, Stall stall) {
-    final cat = state.catalog;
-    final sections = [
-      for (final c in cat.categoriesByStall[stall.id] ?? const <MenuCategory>[])
-        if (_filter == null || _filter == c.id)
-          (c, (cat.itemsByStall[stall.id] ?? const <MenuItem>[]).where((m) => m.categoryId == c.id && state.vegOk(m)).toList()),
-    ].where((s) => s.$2.isNotEmpty).toList();
-
-    return [
-      SliverToBoxAdapter(child: _TruckHeader(stall: stall)),
-      if (sections.isEmpty)
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 40, 24, 0),
-            child: Text(state.vegOnly ? 'No veg dishes here. Switch VEG off to see the full menu.' : 'Nothing on this menu yet.',
-                textAlign: TextAlign.center, style: OsText.body.copyWith(color: OsColors.ink500)),
-          ),
-        ),
-      for (final (c, items) in sections) ...[
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 26, 16, 4),
-            child: Row(children: [
-              Expanded(child: Text(c.name, style: OsText.heading)),
-              Text('${items.length}', style: OsText.small),
-            ]),
-          ),
-        ),
-        SliverList.separated(
-          itemCount: items.length,
-          separatorBuilder: (_, _) => const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: SizedBox(height: 1, child: ColoredBox(color: OsColors.line))),
-          itemBuilder: (_, i) => _MenuRow(item: items[i]),
-        ),
-      ],
-    ];
-  }
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: OsColors.ember50, borderRadius: BorderRadius.circular(OsRadius.lg)),
+        child: Row(children: [
+          const Icon(CupertinoIcons.speaker_2_fill, color: OsColors.ember700, size: 18),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: OsText.label)),
+        ]),
+      );
 }
 
 // ==================================================================== the night band
 
 class _NightBand extends StatelessWidget {
-  const _NightBand({required this.stallId, required this.filter, required this.onStall, required this.onFilter});
-
-  final String? stallId, filter;
-  final ValueChanged<String?> onStall;
-  final ValueChanged<String?> onFilter;
-
-  static const _panel = OsColors.night800;
-
-  /// Truck body colours, in park order (same as the Android app).
-  static const _truckColors = [Color(0xFFD9442B), Color(0xFFE2558E), Color(0xFF2E9E6A), Color(0xFF3A6FD8)];
+  const _NightBand({required this.picks});
+  final List<MenuItem> picks;
 
   @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    final cat = state.catalog;
+    final cat = AppScope.of(context).catalog;
+    final park = cat.park;
     final top = MediaQuery.paddingOf(context).top;
-    final tabs = <({String? id, String label, String? image, Color? color})>[
-      (id: null, label: 'All trucks', image: null, color: null),
-      for (final (i, s) in cat.stalls.indexed) (id: s.id, label: s.name, image: s.logoUrl, color: _truckColors[i % _truckColors.length]),
-    ];
-    final selectedIndex = tabs.indexWhere((t) => t.id == stallId);
+    final w = MediaQuery.sizeOf(context).width;
+    // The photo is wider than the screen and shifted left, so the dishes on the table sit on the right.
+    final photoW = w * 1.42, photoH = photoW * 714 / 1280;
 
     return Container(
       decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [OsColors.night950, OsColors.night900],
-        ),
+        color: OsColors.night900,
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
       ),
-      padding: EdgeInsets.only(top: top + 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // ---- where you are + profile
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 16, 18),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Flexible(
-                          child: Text(cat.park.name, overflow: TextOverflow.ellipsis, style: OsText.weight(OsText.heading, 800).copyWith(color: OsColors.surface0)),
-                        ),
-                        const SizedBox(width: 4),
-                        const Icon(CupertinoIcons.chevron_right, size: 16, color: OsColors.surface0),
-                      ]),
-                      const SizedBox(height: 2),
-                      Row(children: [
-                        const Icon(CupertinoIcons.location_solid, size: 13, color: OsColors.nightMuted),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(cat.park.address ?? 'Milpitas, CA', overflow: TextOverflow.ellipsis, style: OsText.label.copyWith(color: OsColors.nightMuted, fontWeight: FontWeight.w500)),
-                        ),
-                      ]),
-                    ],
-                  ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(children: [
+        Positioned(
+          left: -w * 0.41,
+          top: top - 40,
+          width: photoW,
+          height: photoH,
+          child: Image.asset('assets/hero/table-night.jpg', fit: BoxFit.cover, excludeFromSemantics: true),
+        ),
+        // Darken the top (status bar) and the left (logo), and fade the bottom into the band.
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: top - 40 + photoH + 1,
+          child: const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x8C070B1F), Color(0x00070B1F), Color(0x00070B1F), OsColors.night900],
+                  stops: [0, 0.34, 0.74, 0.98],
                 ),
-                const SizedBox(width: 12),
-                _Avatar(account: state.account),
-              ],
-            ),
-          ),
-
-          // ---- string lights over the truck lot
-          SizedBox(
-            height: 18,
-            child: LoopClock(period: const Duration(seconds: 3), builder: (_, t) => CustomPaint(painter: StringLightsPainter(t))),
-          ),
-          const SizedBox(height: 4),
-
-          // ---- the trucks as tabs
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (var i = 0; i < tabs.length; i++)
-                  Expanded(
-                    child: _TruckTab(
-                      label: tabs[i].label,
-                      image: tabs[i].image,
-                      color: tabs[i].color,
-                      selected: i == selectedIndex,
-                      onTap: () => onStall(tabs[i].id),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-
-          // ---- the panel under the selected tab
-          AnimatedContainer(
-            duration: OsMotion.popover,
-            curve: OsMotion.enter,
-            margin: const EdgeInsets.symmetric(horizontal: 12),
-            padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
-            decoration: BoxDecoration(
-              color: _panel,
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(selectedIndex == 0 ? 0 : 22),
-                topRight: Radius.circular(selectedIndex == tabs.length - 1 ? 0 : 22),
-                bottomLeft: const Radius.circular(28),
-                bottomRight: const Radius.circular(28),
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: [Color(0xCC070B1F), Color(0x80070B1F), Color(0x00070B1F)], stops: [0, 0.4, 0.6]),
+                ),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _SearchRow(stallId: stallId),
-                const SizedBox(height: 14),
-                _FilterChips(stallId: stallId, selected: filter, onPick: onFilter),
-                const SizedBox(height: 10),
-                const _MascotBanner(),
-                const SizedBox(height: 12),
-                _PosterCarousel(stallId: stallId),
-              ],
-            ),
           ),
-          const SizedBox(height: 4),
-        ],
-      ),
+        ),
+        Padding(
+          padding: EdgeInsets.only(top: top + 12, bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Image.asset('assets/brand/logo-compact.png', width: 168, semanticLabel: park.name),
+                          if (park.address != null) ...[
+                            const SizedBox(height: 8),
+                            Row(children: [
+                              const Icon(CupertinoIcons.location, size: 15, color: OsColors.ember400),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(park.address!,
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: OsText.weight(OsText.label, 500).copyWith(color: const Color(0xFFE4E8FA))),
+                              ),
+                            ]),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const _Avatar(),
+                  ],
+                ),
+              ),
+              SizedBox(height: (photoH - 150).clamp(96, 180).toDouble()),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Row(children: [Expanded(child: _SearchBox()), SizedBox(width: 10), _VegSwitch()]),
+              ),
+              const SizedBox(height: 14),
+              const _Pills(),
+              const SizedBox(height: 18),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text('Every truck. One cart. One payment.', style: OsText.heading.copyWith(color: OsColors.surface0)),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 236,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: picks.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (_, i) => _DishTile(item: picks[i], stall: cat.stallById[picks[i].stallId]!),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ]),
     );
   }
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.account});
-  final Account? account;
+  const _Avatar();
+
+  @override
+  Widget build(BuildContext context) {
+    final account = AppScope.of(context).account;
+    return Press(
+      semanticLabel: account == null ? 'Sign in' : 'Your account',
+      onTap: () => Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => const AccountScreen())),
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xD1131C45), border: Border.all(color: const Color(0x33FFFFFF))),
+        alignment: Alignment.center,
+        child: account == null
+            ? const Icon(CupertinoIcons.person, color: OsColors.surface0, size: 22)
+            : Text(account.initials, style: OsText.weight(OsText.label, 800).copyWith(color: OsColors.surface0)),
+      ),
+    );
+  }
+}
+
+class _SearchBox extends StatelessWidget {
+  const _SearchBox();
 
   @override
   Widget build(BuildContext context) => Press(
-        semanticLabel: account == null ? 'Sign in' : 'Your account',
-        onTap: () => Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => const AccountScreen())),
+        scale: 0.98,
+        semanticLabel: 'Search dishes and trucks',
+        onTap: () => Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => const SearchScreen())),
         child: Container(
-          width: 46,
-          height: 46,
+          height: 54,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: OsColors.night700,
-            border: Border.all(color: const Color(0x33FFFFFF)),
+            color: OsColors.surface0,
+            borderRadius: BorderRadius.circular(OsRadius.lg),
+            boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 30, offset: Offset(0, 14), spreadRadius: -14)],
           ),
-          alignment: Alignment.center,
-          child: account == null
-              ? const Icon(CupertinoIcons.person_fill, color: OsColors.surface0, size: 22)
-              : Text(account!.initials, style: OsText.weight(OsText.bodyStrong, 800).copyWith(color: OsColors.ember400)),
+          child: Row(children: [
+            const Icon(CupertinoIcons.search, color: OsColors.ink900, size: 21),
+            const SizedBox(width: 11),
+            Expanded(child: Text('Search dishes and trucks', maxLines: 1, overflow: TextOverflow.ellipsis, style: OsText.body.copyWith(color: OsColors.ink500))),
+          ]),
         ),
       );
 }
 
-/// A truck tab: the drawn truck (or the ALL park sign) parked on the lot. Selecting it lights the
-/// serving window and the truck hops once.
-class _TruckTab extends StatelessWidget {
-  const _TruckTab({required this.label, required this.image, required this.color, required this.selected, required this.onTap});
-
-  final String label;
-  final String? image;
-  final Color? color;
-  final bool selected;
-  final VoidCallback onTap;
+/// White Veg box with a small switch.
+class _VegSwitch extends StatelessWidget {
+  const _VegSwitch();
 
   @override
   Widget build(BuildContext context) {
-    final c = color;
-    final picture = LayoutBuilder(builder: (context, box) {
-      // Cap the truck so it fits the tab height on wide screens (iPad) too.
-      final w = box.maxWidth.clamp(0.0, 94.0);
-      final size = Size(w, w * 78 / 116);
-      return Center(child: TweenAnimationBuilder<double>(
-        key: ValueKey('$label-$selected'),
-        tween: Tween(begin: 0, end: selected ? 1 : 0),
-        duration: selected ? const Duration(milliseconds: 420) : OsMotion.popover,
-        curve: OsMotion.enter,
-        builder: (context, v, _) => Transform.translate(
-          offset: Offset(0, selected ? -sin(pi * v) * 7 : 0),
-          child: SizedBox.fromSize(
-            size: size,
-            child: c == null
-                ? LoopClock(period: const Duration(seconds: 2), builder: (_, t) => CustomPaint(size: size, painter: ParkSignPainter(lit: selected, t: t)))
-                : Stack(children: [
-                    CustomPaint(size: size, painter: TruckPainter(body: c, lit: selected, glow: selected ? v.clamp(0.0, 1.0) : 0)),
-                    if (image != null)
-                      Positioned.fromRect(
-                        rect: TruckPainter.logoRect(size),
-                        child: Container(
-                          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: OsColors.surface0, width: 1.5)),
-                          child: ClipOval(child: FoodImage(image)),
-                        ),
-                      ),
-                  ]),
-          ),
-        ),
-      ));
-    });
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Semantics(
-        selected: selected,
-        button: true,
-        label: label,
-        child: AnimatedContainer(
-          duration: OsMotion.popover,
-          curve: OsMotion.enter,
-          height: selected ? 116 : 106,
-          margin: const EdgeInsets.symmetric(horizontal: 2),
-          padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
-          decoration: BoxDecoration(
-            color: selected ? _NightBand._panel : const Color(0x14FFFFFF),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          ),
+    final on = AppScope.of(context).vegOnly;
+    return Semantics(
+      toggled: on,
+      child: Press(
+        semanticLabel: 'Veg only',
+        onTap: () => AppScope.read(context).setVegOnly(!on),
+        child: Container(
+          width: 66,
+          height: 54,
+          decoration: BoxDecoration(color: OsColors.surface0, borderRadius: BorderRadius.circular(OsRadius.lg)),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              SizedBox(height: 64, child: picture),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: OsText.weight(OsText.caption, selected ? 800 : 600).copyWith(color: selected ? OsColors.surface0 : OsColors.nightMuted, fontSize: 12.5),
+              Text('Veg', style: OsText.weight(OsText.caption, 700).copyWith(color: on ? OsColors.leaf600 : OsColors.ink900)),
+              const SizedBox(height: 4),
+              AnimatedContainer(
+                duration: OsMotion.popover,
+                curve: OsMotion.move,
+                width: 34,
+                height: 20,
+                padding: const EdgeInsets.all(2),
+                alignment: on ? Alignment.centerRight : Alignment.centerLeft,
+                decoration: BoxDecoration(color: on ? OsColors.leaf600 : const Color(0xFFDADDE8), borderRadius: BorderRadius.circular(99)),
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: const BoxDecoration(
+                    color: OsColors.surface0,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: Color(0x4D0E1330), blurRadius: 2, offset: Offset(0, 1))],
+                  ),
+                ),
               ),
             ],
           ),
@@ -417,388 +319,220 @@ class _TruckTab extends StatelessWidget {
   }
 }
 
-/// The park's promise between two dancing mascots (the pulka and the falooda, shared with the Android app).
-class _MascotBanner extends StatelessWidget {
-  const _MascotBanner();
-
-  @override
-  Widget build(BuildContext context) => Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          const Mascot(kind: 'pulka', size: Size(64, 86)),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('EVERY TRUCK',
-                    textAlign: TextAlign.center, style: OsText.weight(OsText.heading, 800).copyWith(color: OsColors.surface0, fontSize: 19, letterSpacing: 1.2)),
-                Text('ONE CART',
-                    textAlign: TextAlign.center,
-                    style: OsText.weight(OsText.hero, 800).copyWith(color: OsColors.ember400, fontSize: 34, height: 1.0, letterSpacing: 0.6)),
-                const SizedBox(height: 6),
-                Text('Pay once. A token from each truck.', textAlign: TextAlign.center, style: OsText.weight(OsText.small, 600).copyWith(color: OsColors.nightMuted)),
-              ],
-            ),
-          ),
-          const Mascot(kind: 'falooda', size: Size(64, 86)),
-        ],
-      );
-}
-
-/// Search box with a hint that rolls through real dish names, plus the VEG switch.
-class _SearchRow extends StatefulWidget {
-  const _SearchRow({required this.stallId});
-  final String? stallId;
-
-  @override
-  State<_SearchRow> createState() => _SearchRowState();
-}
-
-class _SearchRowState extends State<_SearchRow> {
-  Timer? _timer;
-  int _i = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(milliseconds: 2600), (_) {
-      if (mounted) setState(() => _i++);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
+/// Craving pills: a round photo and the name. Opens every dish of that kind across the park.
+class _Pills extends StatelessWidget {
+  const _Pills();
+  static const _first = ['curries', 'mandi', 'faloodas', 'pulav', 'combos'];
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final pool = state.catalog.items.where((m) => widget.stallId == null || m.stallId == widget.stallId).toList();
-    final names = pool.where((m) => m.isFeatured).map((m) => m.name).toList();
-    if (names.length < 4) names.addAll(pool.take(8).map((m) => m.name));
-    final hint = names.isEmpty ? 'dishes' : _short(names[_i % names.length]);
+    final cat = state.catalog;
+    int rank(Craving c) {
+      final i = _first.indexOf(c.slug);
+      return i < 0 ? _first.length : i;
+    }
 
-    return Row(
-      children: [
-        Expanded(
-          child: Press(
-            scale: 0.98,
-            semanticLabel: 'Search dishes and trucks',
-            onTap: () => Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => SearchScreen(stallId: widget.stallId))),
+    final list = cat.cravings.where((c) => cat.items.any((m) => m.craving == c.slug && state.vegOk(m))).toList()..sort((a, b) => rank(a) - rank(b));
+    if (list.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: list.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, i) {
+          final c = list[i];
+          return Press(
+            semanticLabel: c.name,
+            onTap: () => Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => CravingScreen(craving: c))),
             child: Container(
-              height: 54,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(color: OsColors.surface0, borderRadius: BorderRadius.circular(OsRadius.lg)),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(5, 0, 15, 0),
+              decoration: BoxDecoration(
+                color: const Color(0x14FFFFFF),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: const Color(0x24FFFFFF)),
+              ),
+              child: Row(children: [
+                ClipOval(child: FoodImage(c.imageUrl, width: 34, height: 34)),
+                const SizedBox(width: 9),
+                Text(c.name, style: OsText.weight(OsText.body, 600).copyWith(color: OsColors.surface0, fontSize: 15)),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Dark photo card: dish photo, name, truck, price and an ember Add.
+class _DishTile extends StatelessWidget {
+  const _DishTile({required this.item, required this.stall});
+  final MenuItem item;
+  final Stall stall;
+  static const _tall = {'faloodas', 'shakes-lassi', 'desserts'};
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = _MaybeGrey(grey: !item.isAvailable || !stall.isOpen, child: FoodImage(item.imageUrl));
+    return Press(
+      scale: 0.98,
+      semanticLabel: item.name,
+      onTap: () => showDish(context, item),
+      child: Container(
+        width: 198,
+        decoration: BoxDecoration(color: OsColors.night800, borderRadius: BorderRadius.circular(22), border: Border.all(color: const Color(0x1FFFFFFF))),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Plates sit low in the photos, under the text: enlarge and lift them. Tall glasses fill the card.
+            if (_tall.contains(item.craving)) photo else Positioned(left: -50, top: -76, width: 298, height: 298, child: photo),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00070B1F), Color(0xCC070B1F), Color(0xF2070B1F)],
+                  stops: [0.38, 0.68, 1],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 14,
+              right: 10,
+              bottom: 10,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(CupertinoIcons.search, color: OsColors.ink700, size: 21),
-                  const SizedBox(width: 10),
-                  Text('Search for ', style: OsText.body.copyWith(color: OsColors.ink500)),
-                  Expanded(
-                    child: ClipRect(
-                      child: AnimatedSwitcher(
-                        duration: OsMotion.sheet,
-                        switchInCurve: OsMotion.enter,
-                        switchOutCurve: OsMotion.exit,
-                        transitionBuilder: (child, a) => SlideTransition(
-                          position: Tween(begin: const Offset(0, 0.9), end: Offset.zero).animate(a),
-                          child: FadeTransition(opacity: a, child: child),
-                        ),
-                        layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
-                        child: Text(
-                          "'$hint'",
-                          key: ValueKey('$hint$_i'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: OsText.body.copyWith(color: OsColors.ink500),
-                        ),
-                      ),
+                  Text(item.name,
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: OsText.weight(OsText.bodyStrong, 700).copyWith(color: OsColors.surface0, fontSize: 17, height: 21 / 17)),
+                  Text(stall.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: OsText.small.copyWith(color: const Color(0xFFCDD3EE))),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    Expanded(
+                      child: Text(money(item.priceCents),
+                          style: OsText.weight(OsText.subheading, 800).copyWith(color: OsColors.surface0, fontSize: 19, fontFeatures: OsText.tabular)),
                     ),
-                  ),
+                    AddButton(item: item, width: 92, height: 38, ember: true),
+                  ]),
                 ],
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        // VEG switch
-        GestureDetector(
-          onTap: () => AppScope.read(context).setVegOnly(!state.vegOnly),
-          child: Container(
-            width: 64,
-            height: 54,
-            decoration: BoxDecoration(color: OsColors.surface0, borderRadius: BorderRadius.circular(OsRadius.lg)),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text('VEG', style: OsText.weight(OsText.caption, 800).copyWith(color: OsColors.ink900, letterSpacing: 0.8)),
-                const SizedBox(height: 2),
-                SizedBox(
-                  height: 22,
-                  child: FittedBox(
-                    child: CupertinoSwitch(
-                      value: state.vegOnly,
-                      activeTrackColor: OsColors.leaf600,
-                      onChanged: (v) {
-                        HapticFeedback.selectionClick();
-                        AppScope.read(context).setVegOnly(v);
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  static String _short(String name) => name.replaceAll(' with Fresh Live Pulka', '');
-}
-
-class _FilterChips extends StatelessWidget {
-  const _FilterChips({required this.stallId, required this.selected, required this.onPick});
-  final String? stallId, selected;
-  final ValueChanged<String?> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final cat = AppScope.of(context).catalog;
-    final chips = <(String?, String)>[
-      (null, 'All'),
-      if (stallId == null)
-        for (final c in cat.cravings) (c.slug, c.name)
-      else
-        for (final c in cat.categoriesByStall[stallId] ?? const <MenuCategory>[]) (c.id, c.name),
-    ];
-
-    return SizedBox(
-      height: 36,
-      child: EdgeFade(
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: chips.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (_, i) {
-            final (id, label) = chips[i];
-            final on = id == selected;
-            return Press(
-              onTap: () => onPick(id),
-              child: AnimatedContainer(
-                duration: OsMotion.press,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: on ? OsColors.surface0 : const Color(0x14FFFFFF),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: on ? OsColors.surface0 : const Color(0x29FFFFFF)),
-                ),
-                child: Text(
-                  label.toUpperCase(),
-                  style: OsText.weight(OsText.caption, 800).copyWith(color: on ? OsColors.night900 : OsColors.surface0, letterSpacing: 0.6),
-                ),
-              ),
-            );
-          },
+          ],
         ),
       ),
     );
   }
 }
 
-/// Big swipeable posters: the trucks' combo posters for the park, a truck's own dishes otherwise.
-class _PosterCarousel extends StatefulWidget {
-  const _PosterCarousel({required this.stallId});
-  final String? stallId;
+class _MaybeGrey extends StatelessWidget {
+  const _MaybeGrey({required this.grey, required this.child});
+  final bool grey;
+  final Widget child;
+  static const _grey = <double>[0.33, 0.33, 0.33, 0, 0, 0.33, 0.33, 0.33, 0, 0, 0.33, 0.33, 0.33, 0, 0, 0, 0, 0, 1, 0];
 
   @override
-  State<_PosterCarousel> createState() => _PosterCarouselState();
-}
-
-class _PosterCarouselState extends State<_PosterCarousel> {
-  final _pages = PageController(viewportFraction: 0.86);
-  Timer? _auto;
-  int _page = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _auto = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!mounted || !_pages.hasClients) return;
-      final n = _slides(AppScope.read(context)).length;
-      if (n < 2) return;
-      _pages.animateToPage((_page + 1) % n, duration: OsMotion.page, curve: OsMotion.move);
-    });
-  }
-
-  @override
-  void didUpdateWidget(_PosterCarousel old) {
-    super.didUpdateWidget(old);
-    if (old.stallId != widget.stallId && _pages.hasClients) {
-      _pages.jumpToPage(0);
-      _page = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _auto?.cancel();
-    _pages.dispose();
-    super.dispose();
-  }
-
-  List<({String? image, String title, String? subtitle, MenuItem? item})> _slides(AppState state) {
-    final cat = state.catalog;
-    final banners = cat.banners.where((b) => widget.stallId == null || b.stallId == widget.stallId).toList();
-    if (banners.isNotEmpty) {
-      return [
-        for (final b in banners)
-          (image: b.imageUrl, title: b.title, subtitle: b.subtitle, item: b.menuItemId == null ? null : cat.itemById[b.menuItemId]),
-      ];
-    }
-    final items = (cat.itemsByStall[widget.stallId] ?? const <MenuItem>[]).where((m) => m.imageUrl != null).toList()
-      ..sort((a, b) => (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0));
-    return [for (final m in items.take(6)) (image: m.imageUrl, title: m.name, subtitle: cat.stallById[m.stallId]?.name, item: m)];
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = AppScope.of(context);
-    final slides = _slides(state);
-    if (slides.isEmpty) return const SizedBox.shrink();
-    final width = MediaQuery.sizeOf(context).width - 24;
-    final height = min(width * 0.86 * 0.82, 300.0);
-
-    return Column(
-      children: [
-        SizedBox(
-          height: height,
-          child: PageView.builder(
-            controller: _pages,
-            padEnds: false,
-            onPageChanged: (i) => setState(() => _page = i),
-            itemCount: slides.length,
-            itemBuilder: (_, i) {
-              final s = slides[i];
-              return Padding(
-                padding: const EdgeInsets.only(right: 10),
-                child: Press(
-                  scale: 0.98,
-                  onTap: s.item == null ? null : () => showDish(context, s.item!),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        FoodImage(s.image),
-                        const DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              stops: [0.45, 1],
-                              colors: [Color(0x000B1230), Color(0xE60B1230)],
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          bottom: 14,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (s.subtitle != null)
-                                      Text(s.subtitle!.toUpperCase(), style: OsText.weight(OsText.caption, 800).copyWith(color: OsColors.gold400, letterSpacing: 0.8)),
-                                    Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: OsText.weight(OsText.subheading, 800).copyWith(color: OsColors.surface0)),
-                                  ],
-                                ),
-                              ),
-                              if (s.item != null) ...[
-                                const SizedBox(width: 10),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                  decoration: BoxDecoration(color: OsColors.ember500, borderRadius: BorderRadius.circular(99)),
-                                  child: Text(money(s.item!.priceCents), style: OsText.weight(OsText.label, 800).copyWith(color: OsColors.night900, fontFeatures: OsText.tabular)),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        if (slides.length > 1) ...[
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < slides.length; i++)
-                AnimatedContainer(
-                  duration: OsMotion.popover,
-                  curve: OsMotion.enter,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  width: i == _page ? 18 : 6,
-                  height: 6,
-                  decoration: BoxDecoration(color: i == _page ? OsColors.ember400 : const Color(0x40FFFFFF), borderRadius: BorderRadius.circular(3)),
-                ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
+  Widget build(BuildContext context) => grey ? ColorFiltered(colorFilter: const ColorFilter.matrix(_grey), child: child) : child;
 }
 
 // ==================================================================== park body pieces
 
-class _CravingGrid extends StatelessWidget {
-  const _CravingGrid({required this.onPick});
-  final ValueChanged<String?> onPick;
+/// Photo truck cards: cover photo, the truck's logo badge, name and open status.
+class _Trucks extends StatelessWidget {
+  const _Trucks({required this.stalls});
+  final List<Stall> stalls;
 
   @override
   Widget build(BuildContext context) {
-    final cravings = AppScope.of(context).catalog.cravings;
-    final rows = cravings.length > 5 ? 2 : 1;
+    if (stalls.length <= 2) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(children: [
+          for (final (i, s) in stalls.indexed) ...[
+            if (i > 0) const SizedBox(width: 12),
+            Expanded(child: _TruckTile(stall: s)),
+          ],
+        ]),
+      );
+    }
     return SizedBox(
-      height: rows * 112.0,
-      child: EdgeFade(
-        child: GridView.builder(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          scrollDirection: Axis.horizontal,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: rows, mainAxisExtent: 86, crossAxisSpacing: 4, mainAxisSpacing: 10),
-          itemCount: cravings.length,
-          itemBuilder: (_, i) {
-            final c = cravings[i];
-            return Press(
-              onTap: () => onPick(c.slug),
+      height: 126,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: stalls.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (_, i) => SizedBox(width: 190, child: _TruckTile(stall: stalls[i])),
+      ),
+    );
+  }
+}
+
+class _TruckTile extends StatelessWidget {
+  const _TruckTile({required this.stall});
+  final Stall stall;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = AppScope.of(context).catalog.itemsByStall[stall.id]?.length ?? 0;
+    final reason = stall.closedReason();
+    final dot = switch (reason) {
+      null => const Color(0xFF3FD98A),
+      ClosedReason.paused => OsColors.ember400,
+      _ => OsColors.ink300,
+    };
+    return Press(
+      scale: 0.98,
+      semanticLabel: '${stall.name} menu, $count dishes',
+      onTap: () => openTruck(context, stall),
+      child: Container(
+        height: 126,
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), color: OsColors.night800),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _MaybeGrey(grey: !stall.isOpen, child: FoodImage(stall.coverUrl)),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00070B1F), Color(0xE6070B1F)], stops: [0.25, 0.88]),
+              ),
+            ),
+            if (stall.logoUrl != null)
+              Positioned(
+                left: 10,
+                top: 10,
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.all(1.5),
+                  decoration: BoxDecoration(color: OsColors.surface0, borderRadius: BorderRadius.circular(10)),
+                  child: ClipRRect(borderRadius: BorderRadius.circular(8.5), child: FoodImage(stall.logoUrl, fit: BoxFit.contain)),
+                ),
+              ),
+            Positioned(
+              left: 13,
+              right: 10,
+              bottom: 10,
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 74,
-                    height: 74,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x1F0E1330), blurRadius: 10, offset: Offset(0, 4))]),
-                    child: ClipOval(child: FoodImage(c.imageUrl)),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: OsText.weight(OsText.small, 600).copyWith(color: OsColors.ink700)),
+                  Text(stall.name,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: OsText.weight(OsText.bodyStrong, 800).copyWith(color: OsColors.surface0, fontSize: 17, height: 21 / 17)),
+                  Row(children: [
+                    Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(stall.isOpen ? 'Open now' : stall.statusLabel,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: OsText.weight(OsText.small, 600).copyWith(color: OsColors.surface0)),
+                    ),
+                  ]),
                 ],
               ),
-            );
-          },
+            ),
+          ],
         ),
       ),
     );
@@ -812,7 +546,7 @@ class _DishRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: 248,
+        height: 222,
         child: EdgeFade(
           child: ListView.separated(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -835,7 +569,7 @@ class _DishGrid extends StatelessWidget {
       return SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.all(32),
-          child: Text('No dishes here with VEG on.', textAlign: TextAlign.center, style: OsText.body.copyWith(color: OsColors.ink500)),
+          child: Text('No dishes here with Veg on.', textAlign: TextAlign.center, style: OsText.body.copyWith(color: OsColors.ink500)),
         ),
       );
     }
@@ -948,74 +682,173 @@ class _DishCard extends StatelessWidget {
   }
 }
 
-class _TruckCard extends StatelessWidget {
-  const _TruckCard({required this.stall, required this.onTap});
-  final Stall stall;
-  final VoidCallback onTap;
+/// Big quiet sign-off at the bottom of the scroll, like a poster on the wall.
+class _Signoff extends StatelessWidget {
+  const _Signoff({required this.bottomInset});
+  final double bottomInset;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 48, 20, bottomInset + 96),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Every truck.\nOne cart.', style: OsText.weight(OsText.display, 800).copyWith(fontSize: 44, height: 1.0, color: OsColors.surface2, letterSpacing: -1.6)),
+            const SizedBox(height: 10),
+            Text('Made for nights at Open Sky Food Park, Milpitas', style: OsText.small.copyWith(color: OsColors.ink300)),
+          ],
+        ),
+      );
+}
+
+// ==================================================================== dishes of one kind
+
+/// Every dish of one craving ("Curries"), across all trucks.
+class CravingScreen extends StatelessWidget {
+  const CravingScreen({super.key, required this.craving});
+  final Craving craving;
 
   @override
   Widget build(BuildContext context) {
-    final count = AppScope.of(context).catalog.itemsByStall[stall.id]?.length ?? 0;
-    return Press(
-      scale: 0.98,
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColorFiltered(
-                    colorFilter: stall.isOpen ? const ColorFilter.mode(Color(0x00000000), BlendMode.dst) : const ColorFilter.matrix(_grey),
-                    child: FoodImage(stall.coverUrl),
-                  ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: [0.55, 1],
-                        colors: [Color(0x000B1230), Color(0xB30B1230)],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 14,
-                    bottom: 12,
-                    child: Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: const BoxDecoration(color: OsColors.surface0, shape: BoxShape.circle),
-                      child: ClipOval(child: FoodImage(stall.logoUrl, width: 52, height: 52)),
-                    ),
-                  ),
-                  Positioned(
-                    right: 14,
-                    bottom: 16,
-                    child: Pill('$count dishes', color: const Color(0xE60B1230), textColor: OsColors.surface0, icon: CupertinoIcons.square_list),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(stall.name, style: OsText.heading),
-          const SizedBox(height: 2),
-          Text(stall.cuisines.join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: OsText.label.copyWith(color: OsColors.ink500, fontWeight: FontWeight.w500)),
-          const SizedBox(height: 6),
-          OpenStatus(stall.isOpen, label: stall.statusLabel),
-        ],
+    final state = AppScope.of(context);
+    final items = state.catalog.items.where((m) => m.craving == craving.slug && state.vegOk(m)).toList();
+    return CupertinoPageScaffold(
+      backgroundColor: OsColors.surface0,
+      navigationBar: CupertinoNavigationBar(middle: Text(craving.name), backgroundColor: OsColors.surface0, border: null),
+      child: SafeArea(
+        bottom: false,
+        child: CustomScrollView(slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+          _DishGrid(items: items),
+          const SliverToBoxAdapter(child: SizedBox(height: 150)),
+        ]),
       ),
     );
   }
-
-  static const _grey = <double>[0.33, 0.33, 0.33, 0, 0, 0.33, 0.33, 0.33, 0, 0, 0.33, 0.33, 0.33, 0, 0, 0, 0, 0, 1, 0];
 }
 
-// ==================================================================== truck body pieces
+// ==================================================================== one truck
+
+/// A truck's page: cover, details, section chips and the whole menu.
+class TruckScreen extends StatefulWidget {
+  const TruckScreen({super.key, required this.stallId});
+  final String stallId;
+
+  @override
+  State<TruckScreen> createState() => _TruckScreenState();
+}
+
+class _TruckScreenState extends State<TruckScreen> {
+  /// A menu category id. null = the whole menu.
+  String? _filter;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final cat = state.catalog;
+    final stall = cat.stallById[widget.stallId]!;
+    final sections = [
+      for (final c in cat.categoriesByStall[stall.id] ?? const <MenuCategory>[])
+        if (_filter == null || _filter == c.id)
+          (c, (cat.itemsByStall[stall.id] ?? const <MenuItem>[]).where((m) => m.categoryId == c.id && state.vegOk(m)).toList()),
+    ].where((s) => s.$2.isNotEmpty).toList();
+
+    return CupertinoPageScaffold(
+      backgroundColor: OsColors.surface0,
+      navigationBar: CupertinoNavigationBar(
+        middle: Text(stall.name),
+        backgroundColor: OsColors.surface0,
+        border: null,
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(44, 44),
+          onPressed: () => Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => SearchScreen(stallId: stall.id))),
+          child: const Icon(CupertinoIcons.search, color: OsColors.ink900, size: 22, semanticLabel: 'Search this menu'),
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: CustomScrollView(slivers: [
+          SliverToBoxAdapter(child: _TruckHeader(stall: stall)),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: _SectionChips(
+                stallId: stall.id,
+                selected: _filter,
+                onPick: (f) => setState(() => _filter = f == _filter ? null : f),
+              ),
+            ),
+          ),
+          if (sections.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 40, 24, 0),
+                child: Text(state.vegOnly ? 'No veg dishes here. Switch Veg off on Home to see the full menu.' : 'Nothing on this menu yet.',
+                    textAlign: TextAlign.center, style: OsText.body.copyWith(color: OsColors.ink500)),
+              ),
+            ),
+          for (final (c, items) in sections) ...[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 26, 16, 4),
+                child: Row(children: [
+                  Expanded(child: Text(c.name, style: OsText.heading)),
+                  Text('${items.length}', style: OsText.small),
+                ]),
+              ),
+            ),
+            SliverList.separated(
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: SizedBox(height: 1, child: ColoredBox(color: OsColors.line))),
+              itemBuilder: (_, i) => _MenuRow(item: items[i]),
+            ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 150)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The truck's menu sections as chips; tapping one shows only that section.
+class _SectionChips extends StatelessWidget {
+  const _SectionChips({required this.stallId, required this.selected, required this.onPick});
+  final String stallId;
+  final String? selected;
+  final ValueChanged<String?> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final cat = AppScope.of(context).catalog;
+    final chips = <(String?, String)>[(null, 'All'), for (final c in cat.categoriesByStall[stallId] ?? const <MenuCategory>[]) (c.id, c.name)];
+    return SizedBox(
+      height: 40,
+      child: EdgeFade(
+        child: ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          scrollDirection: Axis.horizontal,
+          itemCount: chips.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (_, i) {
+            final (id, label) = chips[i];
+            final on = id == selected;
+            return Press(
+              onTap: () => onPick(id),
+              child: AnimatedContainer(
+                duration: OsMotion.press,
+                padding: const EdgeInsets.symmetric(horizontal: 15),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: on ? OsColors.night900 : OsColors.surface1, borderRadius: BorderRadius.circular(99)),
+                child: Text(label, style: OsText.weight(OsText.label, 700).copyWith(color: on ? OsColors.surface0 : OsColors.ink700)),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
 
 class _TruckHeader extends StatelessWidget {
   const _TruckHeader({required this.stall});
@@ -1023,7 +856,7 @@ class _TruckHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 22, 16, 0),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1035,6 +868,13 @@ class _TruckHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (stall.coverUrl != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(OsRadius.md),
+                  child: AspectRatio(aspectRatio: 2, child: _MaybeGrey(grey: !stall.isOpen, child: FoodImage(stall.coverUrl))),
+                ),
+                const SizedBox(height: 14),
+              ],
               Row(
                 children: [
                   ClipOval(child: FoodImage(stall.logoUrl, width: 56, height: 56)),
@@ -1057,10 +897,13 @@ class _TruckHeader extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Flexible(child: OpenStatus(stall.isOpen, label: stall.statusLabel)),
-                  const SizedBox(width: 8),
-                  _TruckHeart(stallId: stall.id, name: stall.name),
-                  const Spacer(),
+                  Expanded(
+                    child: Row(children: [
+                      Flexible(child: OpenStatus(stall.isOpen, label: stall.statusLabel)),
+                      const SizedBox(width: 8),
+                      _TruckHeart(stallId: stall.id, name: stall.name),
+                    ]),
+                  ),
                   if (stall.phone != null)
                     Row(children: [
                       const Icon(CupertinoIcons.phone_fill, size: 14, color: OsColors.ink700),
@@ -1128,25 +971,6 @@ class _MenuRow extends StatelessWidget {
       );
 }
 
-/// Big quiet sign-off at the bottom of the scroll, like a poster on the wall.
-class _Signoff extends StatelessWidget {
-  const _Signoff({required this.bottomInset});
-  final double bottomInset;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 48, 20, bottomInset + 96),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Every truck.\nOne cart.', style: OsText.weight(OsText.display, 800).copyWith(fontSize: 44, height: 1.0, color: OsColors.surface2, letterSpacing: -1.6)),
-            const SizedBox(height: 10),
-            Text('Made for nights at Open Sky Food Park, Milpitas', style: OsText.small.copyWith(color: OsColors.ink300)),
-          ],
-        ),
-      );
-}
-
 /// Saves a truck to favourites (Account → Favourites). Signed out, it says where to sign in.
 class _TruckHeart extends StatelessWidget {
   const _TruckHeart({required this.stallId, required this.name});
@@ -1181,4 +1005,3 @@ class _TruckHeart extends StatelessWidget {
     );
   }
 }
-

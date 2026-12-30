@@ -49,7 +49,7 @@ for (const u of urls) {
 const extras = [
   ["mobile/assets/brand/logo-full.png", "assets/brand/logo-full.png"],
   ["mobile/assets/brand/logo-compact.png", "assets/brand/logo-compact.png"],
-  ["web/public/hero/park-night-1280.jpg", "assets/hero/park-night.jpg"],
+  ["web/public/hero/table-night-1280.jpg", "assets/hero/table-night.jpg"],
 ];
 for (const [from, to] of extras) {
   if (existsSync(resolve(root, from))) copy(resolve(root, from), resolve(app, to));

@@ -3,7 +3,9 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import '../state/ready_alerts.dart';
+import 'contact_screen.dart';
 import 'dish_sheet.dart';
+import 'help_screen.dart';
 import '../data/catalog.dart';
 import '../theme/tokens.dart';
 import '../ui/kit.dart';
@@ -155,37 +157,35 @@ class _AccountScreenState extends State<AccountScreen> {
             const SizedBox(height: 20),
             CupertinoListSection.insetGrouped(
               margin: EdgeInsets.zero,
+              header: Text('HELP', style: OsText.caption.copyWith(color: OsColors.ink500)),
               children: [
-                if (a != null)
+                CupertinoListTile(
+                  leading: const Icon(CupertinoIcons.question_circle, color: OsColors.ember700),
+                  title: Text('Help & Support', style: OsText.label),
+                  trailing: const CupertinoListTileChevron(),
+                  onTap: () => Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => const HelpScreen())),
+                ),
+                CupertinoListTile(
+                  leading: const Icon(CupertinoIcons.envelope, color: OsColors.ember700),
+                  title: Text('Contact us', style: OsText.label),
+                  trailing: const CupertinoListTileChevron(),
+                  onTap: () => Navigator.of(context).push(CupertinoPageRoute<void>(builder: (_) => const ContactScreen())),
+                ),
+              ],
+            ),
+            if (a != null) ...[
+              const SizedBox(height: 20),
+              CupertinoListSection.insetGrouped(
+                margin: EdgeInsets.zero,
+                children: [
                   CupertinoListTile(
                     leading: const Icon(CupertinoIcons.square_arrow_left, color: OsColors.ink700),
                     title: Text('Sign out', style: OsText.label),
                     onTap: () => AppScope.read(context).signOut(),
                   ),
-                CupertinoListTile(
-                  leading: const Icon(CupertinoIcons.trash, color: OsColors.chili600),
-                  title: Text('Clear demo data', style: OsText.label.copyWith(color: OsColors.chili600)),
-                  onTap: () => showCupertinoDialog<void>(
-                    context: context,
-                    builder: (d) => CupertinoAlertDialog(
-                      title: const Text('Clear demo data?'),
-                      content: const Text('Removes the cart, demo orders, favourites and profile from this phone.'),
-                      actions: [
-                        CupertinoDialogAction(onPressed: () => Navigator.of(d).pop(), child: const Text('Keep')),
-                        CupertinoDialogAction(
-                          isDestructiveAction: true,
-                          onPressed: () {
-                            AppScope.read(context).clearDemoData();
-                            Navigator.of(d).pop();
-                          },
-                          child: const Text('Clear'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

@@ -309,29 +309,6 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
-  /// Settings → "Clear demo data": cart, orders, account and token counters on this phone.
-  Future<void> clearDemoData() async {
-    _lines.clear();
-    _orders.clear();
-    _knownAccounts.clear();
-    recentSearches.clear();
-    account = null;
-    tourSeen = false;
-    customerName = '';
-    tableNo = '';
-    note = '';
-    fulfilment = Fulfilment.pickup;
-    paymentMethod = PaymentMethod.payAtStall;
-    pickupAt = null;
-    couponCode = null;
-    supportRequests.clear();
-    favouriteItems.clear();
-    favouriteStalls.clear();
-    _ratings.clear();
-    await _prefs.remove('tokens');
-    _changed();
-  }
-
   // ---------------------------------------------------------------- favourites (v1.6, C4)
 
   /// Saved dishes and trucks. Live they sync through the `favorites` table, so they need sign-in.

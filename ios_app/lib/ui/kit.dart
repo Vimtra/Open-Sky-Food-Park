@@ -137,11 +137,14 @@ class _Triangle extends CustomPainter {
 
 /// ADD button that turns into a − qty + stepper. Disabled when sold out or the truck is closed.
 class AddButton extends StatelessWidget {
-  const AddButton({super.key, required this.item, this.width = 92, this.height = 36, this.shadow = true});
+  const AddButton({super.key, required this.item, this.width = 92, this.height = 36, this.shadow = true, this.ember = false});
 
   final MenuItem item;
   final double width, height;
   final bool shadow;
+
+  /// Ember fill for dark photo cards (the Home band).
+  final bool ember;
 
   @override
   Widget build(BuildContext context) {
@@ -151,23 +154,26 @@ class AddButton extends StatelessWidget {
     final open = stall?.isOpen ?? false;
     // Dishes with options (size, spice, add-ons) open the dish sheet to choose them.
     final custom = state.catalog.optionsOf(item.id).isNotEmpty;
+    final tint = ember ? OsColors.night900 : OsColors.leaf600;
     final box = BoxDecoration(
-      color: OsColors.surface0,
-      borderRadius: BorderRadius.circular(OsRadius.md - 2),
-      border: Border.all(color: OsColors.line),
-      boxShadow: shadow ? const [BoxShadow(color: Color(0x2E0E1330), blurRadius: 14, offset: Offset(0, 5), spreadRadius: -5)] : null,
+      color: ember ? OsColors.ember500 : OsColors.surface0,
+      borderRadius: BorderRadius.circular(ember ? OsRadius.md : OsRadius.md - 2),
+      border: ember ? null : Border.all(color: OsColors.line),
+      boxShadow: shadow && !ember ? const [BoxShadow(color: Color(0x2E0E1330), blurRadius: 14, offset: Offset(0, 5), spreadRadius: -5)] : null,
     );
-    final label = OsText.weight(OsText.label, 800).copyWith(color: OsColors.leaf600, letterSpacing: 0.6, fontFeatures: OsText.tabular);
+    final label = OsText.weight(OsText.label, 800).copyWith(color: tint, letterSpacing: ember ? 0 : 0.6, fontFeatures: OsText.tabular);
 
     if (!item.isAvailable || !open) {
       return Container(
         width: width,
         height: height,
-        decoration: box.copyWith(boxShadow: const []),
+        decoration: ember
+            ? BoxDecoration(color: const Color(0x29FFFFFF), borderRadius: BorderRadius.circular(OsRadius.md))
+            : box.copyWith(boxShadow: const []),
         alignment: Alignment.center,
         child: Text(
           !item.isAvailable ? 'Sold out' : (stall?.closedReason() == ClosedReason.paused ? 'Busy' : 'Closed'),
-          style: OsText.small.copyWith(fontWeight: FontWeight.w700),
+          style: OsText.weight(OsText.small, 700).copyWith(color: ember ? OsColors.surface0 : null),
         ),
       );
     }
@@ -181,7 +187,13 @@ class AddButton extends StatelessWidget {
           height: height,
           decoration: box,
           alignment: Alignment.center,
-          child: custom
+          child: ember
+              ? Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(CupertinoIcons.plus, size: 16, color: tint),
+                  const SizedBox(width: 5),
+                  Text('Add', style: label.copyWith(fontSize: 15)),
+                ])
+              : custom
               ? Column(mainAxisSize: MainAxisSize.min, children: [
                   Text('ADD', style: label.copyWith(height: 1.1)),
                   Text('options', style: OsText.weight(OsText.small, 600).copyWith(fontSize: 10, height: 1.1)),
@@ -202,7 +214,7 @@ class AddButton extends StatelessWidget {
                     HapticFeedback.selectionClick();
                     onTap();
                   },
-            child: SizedBox(width: 32, height: height, child: Icon(icon, size: 16, color: onTap == null ? OsColors.ink300 : OsColors.leaf600)),
+            child: SizedBox(width: 32, height: height, child: Icon(icon, size: 16, color: onTap == null ? (ember ? const Color(0x590B1230) : OsColors.ink300) : tint)),
           ),
         );
 
