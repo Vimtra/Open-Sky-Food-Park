@@ -6,10 +6,13 @@ import seed from "@/data/catalog.json";
 import { computeBill } from "../format";
 import { checkChoice, indexOptions, priceWithOptions } from "../options";
 import { computeHourRows, computeItemRows, computeSalesRows, parkDate } from "../reports";
+import { onSchedule } from "../schedule";
 import { closedReason } from "../stall-status";
 import type {
+  ActivityEntry,
   Catalog,
   Coupon,
+  Customer,
   Favorite,
   MenuItem,
   Order,
@@ -36,6 +39,8 @@ const K = {
   refunds: "osfp.demo.refunds",
   favorites: "osfp.demo.favorites",
   ratings: "osfp.demo.ratings",
+  blocks: "osfp.demo.blocks",
+  activity: "osfp.demo.activity",
   session: (area: Area) => `osfp.demo.session.${area}`,
 };
 
@@ -58,6 +63,8 @@ function read<T>(key: string, fallback: T): T {
 function write(key: string, value: unknown) {
   localStorage.setItem(key, JSON.stringify(value));
 }
+
+type Block = { at: string; reason: string | null };
 
 class DemoError extends Error {}
 const fail = (code: string): never => {
@@ -91,9 +98,68 @@ export function createDemoBackend(): Backend {
     emit("catalog");
   };
   const editCatalog = (fn: (c: Catalog) => void) => {
-    const c = loadCatalog();
+    const before = loadCatalog();
+    const c = structuredClone(before);
     fn(c);
+    logCatalogChanges(before, c);
     saveCatalog(c);
+  };
+
+  // ---- activity log: same rules as _audit() in 0009_admin_tools.sql
+  type Row = Record<string, unknown>;
+  const UNLOGGED = new Set(["updated_at", "created_at", "sort_order", "is_available", "is_open", "paused_until"]);
+  const log = (action: ActivityEntry["action"], entity: string, entityId: string | null, label: string | null, changes: ActivityEntry["changes"] = {}) => {
+    const who = loadSession("staff");
+    if (!who) return;
+    const all = read<ActivityEntry[]>(K.activity, []);
+    const entry: ActivityEntry = {
+      id: (all[0]?.id ?? 0) + 1,
+      at: now(),
+      actor: who.email ?? who.profile.full_name ?? "Unknown",
+      action,
+      entity,
+      entity_id: entityId,
+      label,
+      changes,
+    };
+    write(K.activity, [entry, ...all].slice(0, 500));
+  };
+  const logRows = (entity: string, before: Row[], after: Row[]) => {
+    const label = (r: Row) => String(r.code ?? r.name ?? r.title ?? "");
+    const was = new Map(before.map((r) => [r.id, r]));
+    const is = new Set(after.map((r) => r.id));
+    for (const r of after) {
+      const old = was.get(r.id);
+      if (!old) {
+        log("added", entity, String(r.id), label(r), "price_cents" in r ? { price_cents: { from: null, to: r.price_cents } } : {});
+        continue;
+      }
+      const changes: ActivityEntry["changes"] = {};
+      for (const k of new Set([...Object.keys(old), ...Object.keys(r)])) {
+        if (!UNLOGGED.has(k) && JSON.stringify(old[k] ?? null) !== JSON.stringify(r[k] ?? null)) changes[k] = { from: old[k] ?? null, to: r[k] ?? null };
+      }
+      if (Object.keys(changes).length) log("changed", entity, String(r.id), label(r), changes);
+    }
+    for (const r of before) {
+      if (!is.has(r.id)) log("deleted", entity, String(r.id), label(r), "price_cents" in r ? { price_cents: { from: r.price_cents, to: null } } : {});
+    }
+  };
+  const logCatalogChanges = (before: Catalog, after: Catalog) => {
+    const rows = (x: unknown) => (x ?? []) as Row[];
+    const stalls = new Set(after.stalls.map((s) => s.id));
+    const sections = new Set(after.menu_categories.map((s) => s.id));
+    const dish = new Map(after.menu_items.map((m) => [m.id, m.name]));
+    const groups = new Map((after.menu_option_groups ?? []).map((g) => [g.id, dish.get(g.menu_item_id)]));
+    logRows("stalls", rows(before.stalls), rows(after.stalls));
+    // Rows that went with their truck, section, dish or option group are left out: the parent's entry is enough.
+    logRows("menu_categories", rows(before.menu_categories.filter((c) => stalls.has(c.stall_id))), rows(after.menu_categories));
+    logRows("menu_items", rows(before.menu_items.filter((m) => stalls.has(m.stall_id) && sections.has(m.category_id))), rows(after.menu_items));
+    logRows("banners", rows(before.banners.filter((b) => !b.stall_id || stalls.has(b.stall_id))), rows(after.banners));
+    const named = <T extends { name: string }>(list: T[] | undefined, of: (r: T) => string | undefined) =>
+      (list ?? []).filter((r) => of(r) !== undefined).map((r) => ({ ...r, name: `${of(r)}: ${r.name}` }));
+    logRows("menu_option_groups", rows(named(before.menu_option_groups, (g) => dish.get(g.menu_item_id))), rows(named(after.menu_option_groups, (g) => dish.get(g.menu_item_id))));
+    logRows("menu_options", rows(named(before.menu_options, (o) => groups.get(o.group_id))), rows(named(after.menu_options, (o) => groups.get(o.group_id))));
+    logRows("park_settings", [{ ...before.park }], [{ ...after.park }]);
   };
 
   // ---- orders
@@ -171,6 +237,7 @@ export function createDemoBackend(): Backend {
   // ---- coupons: same rules as _coupon_quote() in supabase/migrations/0005_coupons.sql
   const loadCoupons = () => read<Coupon[]>(K.coupons, []);
   const saveCoupons = (rows: Coupon[]) => {
+    logRows("coupons", loadCoupons() as unknown as Row[], rows as unknown as Row[]);
     write(K.coupons, rows);
     emit("coupons");
   };
@@ -321,6 +388,7 @@ export function createDemoBackend(): Backend {
       const session = loadSession("customer") ?? fail("sign_in_required");
       const catalog = loadCatalog();
       if (!catalog.park.ordering_enabled) fail("ordering_closed");
+      if (read<Record<string, Block>>(K.blocks, {})[session.user_id]) fail("account_blocked");
       const name = input.customer_name.trim();
       if (!name) fail("name_required");
       let table = input.table_no?.trim() || null;
@@ -339,6 +407,11 @@ export function createDemoBackend(): Backend {
       }
 
       const lines = priceLines(catalog, input.items, true);
+      const servedAt = pickupAt ? new Date(pickupAt) : new Date();
+      for (const { item } of lines) {
+        const section = catalog.menu_categories.find((c) => c.id === item.category_id);
+        if (section && !onSchedule(section, servedAt, catalog.park.timezone)) fail("not_served_now");
+      }
       for (const stall of new Set(lines.map((l) => l.stall))) {
         const reason = closedReason(stall, catalog.stall_hours ?? [], pickupAt ? new Date(pickupAt) : new Date(), catalog.park.timezone);
         if (reason === "paused") fail("stall_paused");
@@ -1016,9 +1089,70 @@ export function createDemoBackend(): Backend {
       if (Object.entries(logins).some(([id, v]) => id !== stallId && v.login.toLowerCase() === email)) fail("login_taken");
       logins[stallId] = { login: email, hash: hashPassword(email, password) };
       write(K.stallLogins, logins);
+      log("changed", "stall_login", stallId, `${loadCatalog().stalls.find((s) => s.id === stallId)?.name ?? stallId} (${email})`);
       // Anyone signed in as this stall with the old login is signed out.
       const current = loadSession("staff");
       if (current?.profile.role === "stall_staff" && current.staff_stall_ids.includes(stallId) && current.email !== email) saveSession("staff", null);
+    },
+
+    // ---------------------------------------------------------------- customers and activity
+    async listCustomers(search, blockedOnly) {
+      requireAdmin();
+      const blocks = read<Record<string, Block>>(K.blocks, {});
+      const me = loadSession("customer");
+      const map = new Map<string, Customer>();
+      const base = (id: string, at: string): Customer => ({
+        id,
+        full_name: null,
+        phone: null,
+        email: null,
+        created_at: at,
+        orders: 0,
+        spent_cents: 0,
+        last_order_at: null,
+        blocked_at: blocks[id]?.at ?? null,
+        block_reason: blocks[id]?.reason ?? null,
+      });
+      for (const o of [...loadOrders()].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+        const c = map.get(o.customer_id) ?? base(o.customer_id, o.created_at);
+        c.full_name = o.customer_name;
+        c.phone = o.customer_phone ?? c.phone;
+        c.last_order_at = o.created_at;
+        if (o.status !== "cancelled" && o.status !== "awaiting_payment") c.orders += 1;
+        if (o.payment_method === "online") c.spent_cents += o.payment_status === "unpaid" ? 0 : o.total_cents - (o.refunded_cents ?? 0);
+        else c.spent_cents += o.stall_orders.filter((s) => s.status === "completed").reduce((n, s) => n + stallDue(s), 0);
+        map.set(o.customer_id, c);
+      }
+      if (me) map.set(me.user_id, { ...(map.get(me.user_id) ?? base(me.user_id, now())), email: me.email, ...(me.profile.full_name ? { full_name: me.profile.full_name } : {}) });
+      const text = search.trim().toLowerCase();
+      const digits = text.replace(/\D/g, "");
+      return [...map.values()]
+        .filter((c) => !blockedOnly || c.blocked_at)
+        .filter(
+          (c) =>
+            !text ||
+            (c.full_name ?? "").toLowerCase().includes(text) ||
+            (c.email ?? "").toLowerCase().includes(text) ||
+            (digits.length >= 3 && (c.phone ?? "").replace(/\D/g, "").includes(digits)),
+        )
+        .sort((a, b) => (b.last_order_at ?? "").localeCompare(a.last_order_at ?? ""));
+    },
+
+    async setCustomerBlocked(id, blocked, reason) {
+      requireAdmin();
+      const blocks = read<Record<string, Block>>(K.blocks, {});
+      const name = loadOrders().find((o) => o.customer_id === id)?.customer_name ?? id;
+      if (blocked) blocks[id] = { at: blocks[id]?.at ?? now(), reason: reason?.trim() || null };
+      else delete blocks[id];
+      write(K.blocks, blocks);
+      log(blocked ? "added" : "deleted", "customer_blocks", id, name);
+    },
+
+    async listActivity(entities, before) {
+      requireAdmin();
+      return read<ActivityEntry[]>(K.activity, [])
+        .filter((e) => (!entities || entities.includes(e.entity)) && (before === null || e.id < before))
+        .slice(0, 100);
     },
 
     async resetDemo() {
@@ -1030,6 +1164,8 @@ export function createDemoBackend(): Backend {
       localStorage.removeItem(K.refunds);
       localStorage.removeItem(K.favorites);
       localStorage.removeItem(K.ratings);
+      localStorage.removeItem(K.blocks);
+      localStorage.removeItem(K.activity);
       emit("catalog");
       emit("orders");
       emit("support");

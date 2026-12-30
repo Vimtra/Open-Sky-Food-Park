@@ -8,7 +8,7 @@ import { useCatalog, useNow, useSession, useStallTickets } from "@/lib/hooks";
 import type { StallTicket, TicketStatus } from "@/lib/types";
 import { printTicket, ticketDue } from "./partner-print";
 import { TodayPanel } from "./partner-today";
-import { StaffHeader, StaffSignIn } from "./staff-shell";
+import { StaffHeader, StaffRefused, StaffSignIn } from "./staff-shell";
 import { Button, cn, Container, DietMark, Notice, Spinner, Switch } from "./ui";
 
 type Lane = "placed" | "preparing" | "ready";
@@ -286,7 +286,7 @@ function Board({ stallId, stallName }: { stallId: string; stallName: string }) {
 }
 
 function Stock({ stallId }: { stallId: string }) {
-  const { index } = useCatalog();
+  const { index } = useCatalog({ all: true });
   const [error, setError] = useState<string | null>(null);
   if (!index) return <Spinner />;
   const categories = index.categoriesByStall.get(stallId) ?? [];
@@ -335,7 +335,7 @@ function Stock({ stallId }: { stallId: string }) {
 
 export function PartnerScreen() {
   const { session, isLoading } = useSession("staff");
-  const { index } = useCatalog();
+  const { index } = useCatalog({ all: true });
   const [tab, setTab] = useState<"orders" | "today" | "menu">("orders");
   const [chosen, setChosen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -372,10 +372,7 @@ export function PartnerScreen() {
       ) : !session ? (
         <StaffSignIn want="stall_staff" />
       ) : !stallId || !stall ? (
-        <Container className="max-w-md py-10">
-          <h1 className="text-title">No stall on this account</h1>
-          <p className="mt-2 text-ink-700">Ask the park admin to link your account to your stall, then sign in again.</p>
-        </Container>
+        <StaffRefused want="stall_staff" session={session} />
       ) : (
         <Container className="flex-1 py-5">
           {error && (

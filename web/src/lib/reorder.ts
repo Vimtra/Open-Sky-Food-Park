@@ -33,6 +33,10 @@ export function useOrderAgain() {
           result.skipped.push(`${line.name} (no longer on the menu)`);
           continue;
         }
+        if (item.off_menu) {
+          result.skipped.push(`${line.name} (not served right now)`);
+          continue;
+        }
         if (!item.is_available) {
           result.skipped.push(`${line.name} (sold out)`);
           continue;

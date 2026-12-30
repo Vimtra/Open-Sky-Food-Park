@@ -154,7 +154,7 @@ export function DishScreen({ stallSlug, dishSlug }: { stallSlug: string; dishSlu
               </div>
               {!orderable && (
                 <p className="mt-2 text-small text-ink-500">
-                  {item.is_available ? `${stall.name} is closed right now.` : "This dish is sold out right now."}
+                  {item.off_menu ? "This dish is not served right now." : item.is_available ? `${stall.name} is closed right now.` : "This dish is sold out right now."}
                 </p>
               )}
             </div>

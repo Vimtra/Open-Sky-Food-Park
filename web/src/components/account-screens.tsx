@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronRight, Heart, LogOut, Receipt, RotateCcw, Store } from "lucide-react";
+import { ChevronRight, Heart, LogOut, Receipt, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { backend, formatPhone } from "@/lib/backend";
 import { dayAndTime, isOrderLive, money, plural } from "@/lib/format";
@@ -80,7 +80,7 @@ export function AccountScreen() {
       )}
 
       <form onSubmit={saveName} className="mt-6 space-y-3">
-        <Field label="Name for your orders" htmlFor="account-name" hint={saved ? "Saved." : "Stalls call this out with your token."}>
+        <Field label="Name for your orders" htmlFor="account-name" hint={saved ? "Saved." : "Trucks call this out with your token."}>
           <input
             id="account-name"
             value={name}
@@ -105,13 +105,6 @@ export function AccountScreen() {
             <ChevronRight className="size-5 text-ink-500" aria-hidden />
           </Link>
         </li>
-        <li>
-          <Link href="/partner" className="flex h-14 items-center gap-3 font-bold hover:text-ember-700">
-            <Store className="size-5 text-ink-700" aria-hidden />
-            <span className="flex-1">Stall dashboard</span>
-            <ChevronRight className="size-5 text-ink-500" aria-hidden />
-          </Link>
-        </li>
       </ul>
 
       <Favourites />
@@ -132,7 +125,7 @@ function OrderRow({ order }: { order: Order }) {
       <Link href={`/orders/${order.id}`} className="group block rounded-lg border border-line p-4 transition-colors duration-150 hover:bg-surface-1">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[1.0625rem] leading-6 font-extrabold group-hover:underline">{order.stall_orders.map((s) => s.stall?.name ?? "Stall").join(" + ")}</p>
+            <p className="text-[1.0625rem] leading-6 font-extrabold group-hover:underline">{order.stall_orders.map((s) => s.stall?.name ?? "Truck").join(" + ")}</p>
             <p className="mt-0.5 text-small text-ink-500">
               <span className="tabular-nums">{order.order_no}</span> · {dayAndTime(order.created_at)} · {plural(itemCount, "item")}
             </p>

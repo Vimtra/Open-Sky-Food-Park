@@ -22,10 +22,10 @@ const securityHeaders = [
 ];
 
 export default function config(phase: string): NextConfig {
+  const live = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
   // A live build without the Supabase keys would quietly become the browser-only demo (any sign-in code works,
   // fake payments). Refuse to build unless the demo is wanted on purpose.
   if (phase === PHASE_PRODUCTION_BUILD) {
-    const live = process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!live && process.env.NEXT_PUBLIC_ALLOW_DEMO !== "1") {
       throw new Error(
         "NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are not set, so this build would run as the demo. " +
@@ -40,11 +40,17 @@ export default function config(phase: string): NextConfig {
     allowedDevOrigins: lanAddresses,
     poweredByHeader: false,
     async headers() {
-      return [{ source: "/:path*", headers: securityHeaders }];
+      return [
+        { source: "/:path*", headers: securityHeaders },
+        // Staff pages: never in search results.
+        ...["/admin", "/partner"].map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] })),
+      ];
     },
     turbopack: {
       // The repo root also has a package.json (shared tooling); this app's root is web/.
       root: path.resolve(__dirname),
+      // The live site never carries the demo: its sample data, fake sign-in and fake payments stay out of the public files.
+      ...(live ? { resolveAlias: { "@/lib/backend/demo": "./src/lib/backend/demo-off.ts" } } : {}),
       rules: {
         "*.css": {
           loaders: ["@tailwindcss/turbopack"],

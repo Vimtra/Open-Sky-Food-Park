@@ -42,8 +42,8 @@ export function SiteHeader() {
           <input
             name="q"
             type="search"
-            aria-label="Search dishes and stalls"
-            placeholder="Search dishes and stalls"
+            aria-label="Search dishes and trucks"
+            placeholder="Search dishes and trucks"
             className="h-11 w-full rounded-md border border-white/10 bg-night-800 pr-3 pl-10 text-[0.9375rem] text-white placeholder:text-night-muted hover:border-white/25 focus:border-gold-400 focus:outline-none"
           />
         </form>

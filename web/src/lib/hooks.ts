@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import useSWR, { mutate as globalMutate } from "swr";
 import { backend, type Area, type Unsubscribe } from "./backend";
 import { indexOptions, type OptionGroupView } from "./options";
+import { onSchedule } from "./schedule";
 import type { Catalog, MenuCategory, MenuItem, Stall, StallStatus, StallWait } from "./types";
 
 // One live subscription per key, shared by every component that uses the hook.
@@ -67,13 +68,43 @@ function indexCatalog(catalog: Catalog): CatalogIndex {
   };
 }
 
-export function useCatalog() {
+/** The menu as customers see it now: posters and sections outside their schedule are left out. */
+function servedNow(catalog: Catalog, at: Date): { banners: Set<string>; sections: Set<string> } {
+  const tz = catalog.park.timezone;
+  return {
+    banners: new Set(catalog.banners.filter((b) => !onSchedule(b, at, tz)).map((b) => b.id)),
+    sections: new Set(catalog.menu_categories.filter((c) => !onSchedule(c, at, tz)).map((c) => c.id)),
+  };
+}
+
+function customerIndex(catalog: Catalog, offBanners: Set<string>, offSections: Set<string>): CatalogIndex {
+  if (!offBanners.size && !offSections.size) return indexCatalog(catalog);
+  const menu_items = catalog.menu_items.map((m) => (offSections.has(m.category_id) ? { ...m, is_available: false, off_menu: true } : m));
+  const index = indexCatalog({ ...catalog, banners: catalog.banners.filter((b) => !offBanners.has(b.id)), menu_items });
+  // Lists drop the dishes; itemById keeps them, so carts and dish links can say "not served now".
+  for (const [id, items] of index.itemsByStall) index.itemsByStall.set(id, items.filter((m) => !m.off_menu));
+  for (const [id, sections] of index.categoriesByStall) index.categoriesByStall.set(id, sections.filter((c) => !offSections.has(c.id)));
+  return index;
+}
+
+/** `all` is for the admin panel and stall dashboard: everything, whatever its schedule. */
+export function useCatalog({ all = false }: { all?: boolean } = {}) {
   const { data, error, isLoading, mutate } = useSWR("catalog", () => backend().getCatalog(), {
     revalidateOnFocus: false,
     keepPreviousData: true,
   });
   useLive("catalog", (onChange) => backend().onCatalogChange(onChange));
-  const index = useMemo(() => (data ? indexCatalog(data) : null), [data]);
+  // One shared clock for the whole site, so sections and posters switch on time on an open page.
+  const { data: minute } = useSWR("clock:minute", () => Math.floor(Date.now() / 60_000), { refreshInterval: 30_000, revalidateOnFocus: true });
+  const off = useMemo(() => (data && !all && minute ? servedNow(data, new Date(minute * 60_000)) : null), [data, all, minute]);
+  // Re-index only when something actually switches, not every minute.
+  const offKey = off ? JSON.stringify([[...off.banners], [...off.sections]]) : "";
+  const index = useMemo(() => {
+    if (!data) return null;
+    if (!offKey) return indexCatalog(data);
+    const [banners, sections] = JSON.parse(offKey) as [string[], string[]];
+    return customerIndex(data, new Set(banners), new Set(sections));
+  }, [data, offKey]);
   return { index, error, isLoading, reload: mutate };
 }
 
@@ -168,3 +199,12 @@ export function useRatingSummary() {
   return useMemo(() => new Map((data ?? []).map((r) => [r.stall_id, r])), [data]);
 }
 
+/** Waits until typing pauses before searching. */
+export function useDebounced<T>(value: T, ms = 300) {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}

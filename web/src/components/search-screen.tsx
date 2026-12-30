@@ -83,8 +83,8 @@ export function SearchScreen() {
             setQuery(e.target.value);
             setUrl({ q: e.target.value });
           }}
-          placeholder="Search dishes and stalls"
-          aria-label="Search dishes and stalls"
+          placeholder="Search dishes and trucks"
+          aria-label="Search dishes and trucks"
           className="h-13 w-full rounded-md border border-line bg-white pr-12 pl-12 text-body font-medium hover:border-line-strong focus:border-ember-600 focus:ring-2 focus:ring-ember-100 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
         {query && (
@@ -175,7 +175,7 @@ export function SearchScreen() {
             </h2>
             <div className="mt-4 grid gap-4 md:grid-cols-2 md:gap-6">
               {index.stalls.map((stall) => (
-                <TruckCard key={stall.id} stall={stall} itemCount={index.itemsByStall.get(stall.id)?.length ?? 0} as="h3" />
+                <TruckCard key={stall.id} stall={stall} items={index.itemsByStall.get(stall.id) ?? []} as="h3" />
               ))}
             </div>
           </section>

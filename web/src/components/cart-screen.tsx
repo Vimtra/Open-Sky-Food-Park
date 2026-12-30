@@ -130,7 +130,7 @@ export function CartScreen() {
       <EmptyState
         icon={<ShoppingBag className="size-7" aria-hidden />}
         title="Your cart is empty"
-        body="Add dishes from any stall. Everything goes into one cart and one checkout."
+        body="Add dishes from any truck. Everything goes into one cart and one checkout."
         action={<ButtonLink href="/">Browse the food trucks</ButtonLink>}
       />
     );
@@ -145,7 +145,7 @@ export function CartScreen() {
 
   // Order for later: only when the park allows it (the time itself is checked when placing the order).
   const later = Boolean(park.scheduled_orders_enabled) && Boolean(pickupAt);
-  const nameError = touched && !name.trim() ? "Add your name so the stall can call it out." : null;
+  const nameError = touched && !name.trim() ? "Add your name so the truck can call it out." : null;
   const tableError = touched && effectiveFulfilment === "table" && !tableNo.trim() ? "Enter the number on your table." : null;
   const pay = paymentMethod === "online";
 
@@ -253,8 +253,8 @@ export function CartScreen() {
                 current={effectiveFulfilment}
                 onSelect={(v) => set({ fulfilment: v })}
                 icon={<Ticket className="size-4.5" aria-hidden />}
-                title="Pick up at the stall"
-                body="You get a token for each stall. Collect when it shows Ready."
+                title="Pick up at the truck"
+                body="You get a token for each truck. Collect when it shows Ready."
               />
               {tableAllowed && (
                 <Choice<Fulfilment>
@@ -264,7 +264,7 @@ export function CartScreen() {
                   onSelect={(v) => set({ fulfilment: v })}
                   icon={<Armchair className="size-4.5" aria-hidden />}
                   title="Bring it to my table"
-                  body="Tell us your table number and each stall brings its dishes over."
+                  body="Tell us your table number and each truck brings its dishes over."
                 />
               )}
             </div>
@@ -337,7 +337,7 @@ export function CartScreen() {
                 onSelect={(v) => set({ paymentMethod: v })}
                 icon={<CreditCard className="size-4.5" aria-hidden />}
                 title="Pay now"
-                body="Card, Apple Pay or Google Pay. One payment covers every stall."
+                body="Card, Apple Pay or Google Pay. One payment covers every truck."
               />
               <Choice<PaymentMethod>
                 name="payment"
@@ -345,8 +345,8 @@ export function CartScreen() {
                 current={paymentMethod}
                 onSelect={(v) => set({ paymentMethod: v })}
                 icon={<Banknote className="size-4.5" aria-hidden />}
-                title="Pay at the stall"
-                body="Pay each stall for its part when you collect."
+                title="Pay at the truck"
+                body="Pay each truck for its part when you collect."
               />
             </div>
           </fieldset>

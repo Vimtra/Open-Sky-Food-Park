@@ -150,7 +150,7 @@ export function HomeScreen() {
           <ScrollVideo src="/video/park-night.mp4" eager className="absolute inset-0 -z-20 size-full object-[60%_center]" />
           <div aria-hidden className="hero-scrim absolute inset-0 -z-10" />
           <Container className="flex min-h-[27rem] flex-col items-center pt-10 pb-28 text-center md:min-h-[36rem] md:pt-14 md:pb-36">
-            <OpenSkyLogo variant="full" animate className="w-64 md:w-[24rem]" title={park?.name ?? "Open Sky Food Park"} />
+            <OpenSkyLogo animate className="w-64 md:w-[24rem]" title={park?.name ?? "Open Sky Food Park"} />
             <h1 className="mt-5 text-[2rem] leading-[2.375rem] font-extrabold tracking-[-0.03em] text-balance md:mt-6 md:text-[3.5rem] md:leading-[3.75rem]">
               Every truck. One cart.
             </h1>
@@ -168,14 +168,14 @@ export function HomeScreen() {
           {index ? (
             <div className="grid gap-4 md:grid-cols-2 md:gap-6">
               {index.stalls.map((stall) => (
-                <TruckCard key={stall.id} stall={stall} itemCount={index.itemsByStall.get(stall.id)?.length ?? 0} />
+                <TruckCard key={stall.id} stall={stall} items={index.itemsByStall.get(stall.id) ?? []} />
               ))}
             </div>
           ) : (
             !error && (
               <div className="grid gap-4 md:grid-cols-2 md:gap-6" aria-hidden>
                 {[0, 1].map((i) => (
-                  <div key={i} className="skeleton h-44 rounded-xl md:h-52" />
+                  <div key={i} className="skeleton h-[23.5rem] rounded-xl md:h-[30rem]" />
                 ))}
               </div>
             )

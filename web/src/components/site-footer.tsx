@@ -59,7 +59,7 @@ export function SiteFooter() {
     <footer className="on-night mt-16 bg-night-900 pb-24 text-night-muted md:pb-0">
       <Container className="grid gap-x-8 gap-y-9 py-10 sm:grid-cols-3 md:grid-cols-[1.5fr_1fr_1fr_1.2fr] md:py-14">
         <div className="sm:col-span-3 md:col-span-1">
-          <OpenSkyLogo variant="full" className="w-56 md:w-60" title={park?.name ?? "Open Sky Food Park"} />
+          <OpenSkyLogo className="w-56 md:w-60" title={park?.name ?? "Open Sky Food Park"} />
           {park?.address && <p className="mt-4 text-label font-medium">{park.address}</p>}
         </div>
 

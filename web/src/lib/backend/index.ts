@@ -1,4 +1,5 @@
-import { createDemoBackend } from "./demo";
+// Live builds swap this module for ./demo-off (next.config.ts).
+import { createDemoBackend } from "@/lib/backend/demo";
 import { createSupabaseBackend } from "./supabase";
 import type { Backend } from "./types";
 

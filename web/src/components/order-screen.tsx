@@ -84,7 +84,7 @@ function TokenCard({ so, order, rating, onRated }: { so: StallOrder; order: Orde
           <div className="flex items-start justify-between gap-2">
             <h2 className="flex min-w-0 items-center gap-2 text-subheading font-extrabold">
               {so.stall?.logo_url && <img src={imageSrc(so.stall.logo_url)!} alt="" className="size-7 rounded-full border border-line bg-white object-cover" />}
-              <span className="truncate">{so.stall?.name ?? "Stall"}</span>
+              <span className="truncate">{so.stall?.name ?? "Truck"}</span>
             </h2>
             <StatusPill status={so.status} />
           </div>
@@ -210,7 +210,7 @@ function PaymentPanel({ order, onPaid }: { order: Order; onPaid: () => void }) {
         <CreditCard className="size-5" aria-hidden />
         Pay {money(order.total_cents)} to send your order
       </h2>
-      <p className="mt-1 text-label font-medium text-ink-700">The stalls start cooking as soon as the payment goes through.</p>
+      <p className="mt-1 text-label font-medium text-ink-700">The trucks start cooking as soon as the payment goes through.</p>
 
       {error && (
         <Notice tone="error" className="mt-3">
@@ -221,7 +221,7 @@ function PaymentPanel({ order, onPaid }: { order: Order; onPaid: () => void }) {
       {confirming ? (
         <p className="mt-4 flex items-center gap-2 text-label font-semibold">
           <Spinner className="text-ink-900" />{" "}
-          {processing ? "Your payment is still processing. This page updates as soon as it goes through." : "Payment received. Sending your order to the stalls…"}
+          {processing ? "Your payment is still processing. This page updates as soon as it goes through." : "Payment received. Sending your order to the trucks…"}
         </p>
       ) : !start ? (
         <Button size="lg" className="mt-4 w-full sm:w-auto" loading={busy} onClick={begin}>
@@ -267,7 +267,7 @@ function headline(order: Order): string {
   }
   if (ready.length) return order.fulfilment === "table" ? "First dishes are on their way" : tokenReady(ready[0]);
   if (live.some((s) => s.status === "preparing")) return "Your order is being prepared";
-  return "Order sent to the stalls";
+  return "Order sent to the trucks";
 }
 
 export function OrderScreen({ id }: { id: string }) {
@@ -308,7 +308,7 @@ export function OrderScreen({ id }: { id: string }) {
   const cancellable =
     (order.status === "active" || order.status === "awaiting_payment") && order.stall_orders.every((s) => ["pending", "placed", "cancelled"].includes(s.status));
   const paymentText =
-    order.payment_status === "paid" ? "Paid online" : order.payment_status === "refunded" ? "Refunded" : order.payment_method === "online" ? "Not paid yet" : "Pay at the stall";
+    order.payment_status === "paid" ? "Paid online" : order.payment_status === "refunded" ? "Refunded" : order.payment_method === "online" ? "Not paid yet" : "Pay at the truck";
 
   const cancel = async () => {
     setCancelling(true);
@@ -354,7 +354,7 @@ export function OrderScreen({ id }: { id: string }) {
         {order.status === "awaiting_payment" && <PaymentPanel order={order} onPaid={() => void reload()} />}
 
         {order.status === "active" && order.fulfilment === "pickup" && order.payment_method === "pay_at_stall" && (
-          <Notice>Pay each stall for its part when you collect. Show the token number.</Notice>
+          <Notice>Pay each truck for its part when you collect. Show the token number.</Notice>
         )}
 
         {(refunds ?? []).filter((r) => r.status !== "failed").length > 0 && (

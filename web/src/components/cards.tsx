@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, Star } from "lucide-react";
-import { dishBlurb, imageSrc, money } from "@/lib/format";
+import { dishBlurb, imageSrc, money, plural } from "@/lib/format";
 import { useCatalog, useRatingSummary, useStallLive } from "@/lib/hooks";
 import { availability } from "@/lib/stall-status";
 import type { MenuItem, Stall } from "@/lib/types";
@@ -17,7 +17,7 @@ export function dishHref(stall: Pick<Stall, "slug">, item: Pick<MenuItem, "id">)
 }
 
 /** Open now (with the typical wait from real tickets), busy, or closed; plus stars once ratings are public. */
-export function OpenStatus({ stall, className }: { stall: Stall; className?: string }) {
+export function OpenStatus({ stall, className, onDark = false }: { stall: Stall; className?: string; onDark?: boolean }) {
   const { index } = useCatalog();
   const live = useStallLive();
   const ratings = useRatingSummary();
@@ -29,91 +29,96 @@ export function OpenStatus({ stall, className }: { stall: Stall; className?: str
   });
   const r = ratings.get(stall.id);
   return (
-    <span className={cn("inline-flex flex-wrap items-center gap-x-1.5 font-semibold", a.accepting ? "text-leaf-600" : "text-ink-500", className)}>
-      <span className={cn("size-2 rounded-full", a.accepting ? "bg-leaf-600" : "bg-ink-300")} aria-hidden />
+    <span className={cn("inline-flex flex-wrap items-center gap-x-1.5 font-semibold", onDark ? "text-white" : a.accepting ? "text-leaf-600" : "text-ink-500", className)}>
+      <span className={cn("size-2 rounded-full", a.accepting ? (onDark ? "bg-leaf-300" : "bg-leaf-600") : "bg-ink-300")} aria-hidden />
       {a.accepting ? "Open now" : (a.label ?? "Closed")}
-      {a.accepting && a.label && <span className="font-medium text-ink-700">· {a.label}</span>}
+      {a.accepting && a.label && <span className={cn("font-medium", onDark ? "text-white/85" : "text-ink-700")}>· {a.label}</span>}
       {r && (
-        <span className="inline-flex items-center gap-0.5 font-bold text-ink-900" aria-label={`${r.avg_stars} out of 5 from ${r.ratings} ratings`}>
+        <span className={cn("inline-flex items-center gap-0.5 font-bold", onDark ? "text-white" : "text-ink-900")} aria-label={`${r.avg_stars} out of 5 from ${r.ratings} ratings`}>
           · <Star className="size-3.5 fill-ember-500 text-ember-500" aria-hidden />
-          {r.avg_stars.toFixed(1)} <span className="font-medium text-ink-500">({r.ratings})</span>
+          {r.avg_stars.toFixed(1)} <span className={cn("font-medium", onDark ? "text-white/85" : "text-ink-500")}>({r.ratings})</span>
         </span>
       )}
     </span>
   );
 }
 
-/** Wide truck card (home hero, search landing): what it serves on the left, its cover photo on the right. The whole card is one link. */
-export function TruckCard({ stall, itemCount, as: Heading = "h2" }: { stall: Stall; itemCount: number; as?: "h2" | "h3" }) {
-  const href = `/stall/${stall.slug}`;
+/** Three dishes that show the range of a truck's menu: photographed, on now, featured first, one per menu section. */
+export function truckDishes(items: MenuItem[]): MenuItem[] {
+  const seen = new Set<string>();
+  return items
+    .filter((m) => m.image_url && m.is_available)
+    .sort((a, b) => Number(b.is_featured) - Number(a.is_featured) || a.sort_order - b.sort_order)
+    .filter((m) => !seen.has(m.category_id) && seen.add(m.category_id))
+    .slice(0, 3);
+}
+
+/**
+ * A truck on the home page and the search landing: its food fills the window with the truck's own sign
+ * on it, and three dishes sit on the counter below. The photo opens the menu, a dish opens that dish.
+ */
+export function TruckCard({ stall, items, as: Heading = "h2" }: { stall: Stall; items: MenuItem[]; as?: "h2" | "h3" }) {
+  const dishes = truckDishes(items);
   return (
-    <article className="group relative grid grid-cols-[1fr_42%] overflow-hidden rounded-xl border border-line bg-surface-0 shadow-[0_18px_40px_-18px_oklch(19.6%_0.06_270.1/0.45)]">
-      <div className="flex min-w-0 flex-col p-4 md:p-6">
-        <Heading className="text-heading md:text-title">
-          <Link href={href} className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none">
-            {stall.name}
-          </Link>
-        </Heading>
-        <p className="mt-1 line-clamp-2 text-label font-medium text-ink-500 md:text-body">{stall.tagline ?? stall.cuisines.join(", ")}</p>
-        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-small text-ink-700">
-          <OpenStatus stall={stall} />
-          <span aria-hidden>·</span>
-          <span>{itemCount} dishes</span>
-        </p>
-        <div className="mt-auto pt-4">
-          {/* Looks like a button but sits inside the card's link, so it stays a span. */}
-          <span className={buttonClass("primary", "sm", "group-hover:bg-ember-400")}>
-            View menu
-            <ArrowRight className="size-4 transition-transform duration-200 ease-enter group-hover:translate-x-0.5" aria-hidden />
+    <article className="flex flex-col overflow-hidden rounded-xl bg-surface-0 shadow-lg ring-1 ring-line">
+      <div className="on-night group relative isolate flex min-h-56 flex-1 flex-col justify-between gap-8 overflow-hidden bg-night-900 p-4 text-white md:min-h-72">
+        {/* No FoodImage here: its white-background blending would darken a photo laid over navy. */}
+        {stall.cover_url && (
+          <img
+            src={imageSrc(stall.cover_url)!}
+            alt=""
+            className={cn(
+              "absolute inset-0 -z-20 size-full object-cover transition-transform duration-300 ease-enter group-hover:scale-[1.04]",
+              !stall.is_open && "opacity-60 grayscale",
+            )}
+          />
+        )}
+        <div aria-hidden className="truck-scrim absolute inset-0 -z-10" />
+        {stall.logo_url ? (
+          <img src={imageSrc(stall.logo_url)!} alt="" className="h-14 w-auto self-start rounded-sm bg-white p-0.5 shadow-md md:h-16" />
+        ) : (
+          <span />
+        )}
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <Heading className="text-title text-balance md:text-display">
+              <Link href={`/stall/${stall.slug}`} className="after:absolute after:inset-0 after:rounded-t-xl focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:-outline-offset-4 focus-visible:after:outline-white">
+                {stall.name}
+              </Link>
+            </Heading>
+            <p className="mt-1 line-clamp-2 text-label font-medium text-pretty text-white/85">{stall.cuisines.join(", ")}</p>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-small text-white">
+              <OpenStatus stall={stall} onDark />
+              <span aria-hidden>·</span>
+              <span>{plural(items.length, "dish", "dishes")}</span>
+            </p>
+          </div>
+          {/* Looks like a button but the whole photo is the link, so it stays a span. */}
+          <span className={buttonClass("primary", "sm", "group-hover:bg-ember-400")} aria-hidden>
+            Menu
+            <ArrowRight className="size-4 transition-transform duration-150 ease-enter group-hover:translate-x-0.5" />
           </span>
         </div>
       </div>
-      <FoodImage
-        src={imageSrc(stall.cover_url)}
-        alt=""
-        className={cn("h-full min-h-40 w-full transition-transform duration-300 ease-enter group-hover:scale-[1.04] md:min-h-52", !stall.is_open && "opacity-60 grayscale")}
-      />
-    </article>
-  );
-}
 
-/** Stall tile for the home grid: cover photo, logo, name, what it serves, whether it is open. */
-export function StallCard({ stall, itemCount }: { stall: Stall; itemCount: number }) {
-  return (
-    <Link href={`/stall/${stall.slug}`} className="group block rounded-lg">
-      <div className="relative aspect-[3/2] overflow-hidden rounded-lg bg-surface-1">
-        <FoodImage
-          src={imageSrc(stall.cover_url)}
-          alt=""
-          className={cn("size-full transition-transform duration-300 ease-enter group-hover:scale-[1.04]", !stall.is_open && "opacity-60 grayscale")}
-        />
-        {stall.logo_url && (
-          <img
-            src={imageSrc(stall.logo_url)!}
-            alt=""
-            className="absolute bottom-3 left-3 size-14 rounded-full border-2 border-white bg-white object-cover shadow-md"
-          />
-        )}
-        {!stall.is_open && (
-          <span className="absolute top-3 left-3 rounded-full bg-night-900 px-3 py-1 text-caption font-bold text-white">Closed right now</span>
-        )}
-      </div>
-      <div className="mt-3 px-0.5">
-        <h3 className="truncate text-subheading">{stall.name}</h3>
-        <p className="truncate text-label font-medium text-ink-500">{stall.cuisines.join(" · ")}</p>
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-small text-ink-700">
-          <OpenStatus stall={stall} />
-          {stall.avg_prep_mins && (
-            <>
-              <span aria-hidden>·</span>
-              <span>About {stall.avg_prep_mins} min</span>
-            </>
-          )}
-          <span aria-hidden>·</span>
-          <span>{itemCount} dishes</span>
-        </p>
-      </div>
-    </Link>
+      {dishes.length === 3 && (
+        <ul className="grid grid-cols-3 gap-3 p-4">
+          {dishes.map((m) => (
+            <li key={m.id}>
+              <Link href={dishHref(stall, m)} className="group/dish block rounded-sm">
+                <FoodImage
+                  src={imageSrc(m.image_url)}
+                  alt=""
+                  className="aspect-[4/3] w-full rounded-sm [&>img]:transition-transform [&>img]:duration-300 [&>img]:ease-enter group-hover/dish:[&>img]:scale-[1.06]"
+                />
+                <span className="mt-2 line-clamp-2 min-h-8 text-small leading-4 font-semibold text-ink-900 group-hover/dish:underline">{m.name}</span>
+                <span className="mt-0.5 block text-small font-bold text-ink-700 tabular-nums">{money(m.price_cents)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
   );
 }
 

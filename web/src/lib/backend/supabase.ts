@@ -4,11 +4,15 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { addDays, parkDate } from "../reports";
 import type {
+  ActivityEntry,
+  Banner,
   Catalog,
   Coupon,
   CouponWithUse,
+  Customer,
   Favorite,
   HourRow,
+  MenuCategory,
   ItemSalesRow,
   Order,
   OrderRating,
@@ -39,6 +43,16 @@ function unwrap<T>(result: { data: T | null; error: { message: string } | null }
 function check(result: { error: { message: string } | null }) {
   if (result.error) throw new Error(result.error.message);
 }
+
+/**
+ * Postgres returns times as "11:00:00"; the site uses "11:00". Adds no keys: rows are saved back whole,
+ * and a database without 0009_admin_tools.sql would refuse columns it does not have.
+ */
+const shortTimes = <T extends { from_time?: string | null; to_time?: string | null }>(row: T): T => ({
+  ...row,
+  ...(row.from_time ? { from_time: row.from_time.slice(0, 5) } : {}),
+  ...(row.to_time ? { to_time: row.to_time.slice(0, 5) } : {}),
+});
 
 const sortOrders = (orders: Order[]) => {
   orders.forEach((o) => o.stall_orders?.sort((a, b) => a.stall_id.localeCompare(b.stall_id)));
@@ -130,9 +144,9 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       return {
         park: { ...parkRow, tax_percent: Number(parkRow.tax_percent) },
         cravings: unwrap(cravings),
-        banners: unwrap(banners),
+        banners: (unwrap(banners) as Banner[]).map(shortTimes),
         stalls: unwrap(stalls),
-        menu_categories: unwrap(categories),
+        menu_categories: (unwrap(categories) as MenuCategory[]).map(shortTimes),
         menu_items: unwrap(items),
         menu_option_groups: unwrap(groups),
         menu_options: unwrap(options),
@@ -494,6 +508,23 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
 
     async setStallLogin(stallId, login, password) {
       await adminApi("POST", { stall_id: stallId, email: login, password });
+    },
+
+    // ---------------------------------------------------------------- customers and activity (0009_admin_tools.sql)
+    async listCustomers(search, blockedOnly) {
+      const list = unwrap(await db.rpc("admin_customers", { p_search: search.trim() || null, p_blocked_only: blockedOnly })) as Customer[];
+      return list.map((c) => ({ ...c, spent_cents: Number(c.spent_cents) }));
+    },
+
+    async setCustomerBlocked(id, blocked, reason) {
+      check(await db.rpc("set_customer_blocked", { p_customer_id: id, p_blocked: blocked, p_reason: reason }));
+    },
+
+    async listActivity(entities, before) {
+      let q = db.from("audit_log").select("id,at,actor,action,entity,entity_id,label,changes").order("id", { ascending: false }).limit(100);
+      if (entities) q = q.in("entity", entities);
+      if (before !== null) q = q.lt("id", before);
+      return unwrap(await q) as ActivityEntry[];
     },
 
     async resetDemo() {

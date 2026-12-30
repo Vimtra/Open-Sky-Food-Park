@@ -79,7 +79,7 @@ export function minutesSince(iso: string | null, now = Date.now()): number {
 
 export const ticketLabel: Record<TicketStatus, string> = {
   pending: "Waiting for payment",
-  placed: "Sent to stall",
+  placed: "Sent to truck",
   preparing: "Preparing",
   ready: "Ready",
   completed: "Collected",
@@ -92,7 +92,7 @@ export function ticketGuidance(so: StallOrder, order: Pick<Order, "fulfilment" |
   const table = order.fulfilment === "table";
   switch (so.status) {
     case "pending":
-      return "We will send this to the stall once payment goes through.";
+      return "We will send this to the truck once payment goes through.";
     case "placed":
       return `${stall} has your order and will start shortly.`;
     case "preparing":
@@ -127,14 +127,14 @@ const errorText: Record<string, string> = {
   too_many_messages: "You have sent several messages in the last hour. We will reply to those first.",
   sign_in_required: "Please sign in to place your order.",
   ordering_closed: "The park is not taking orders right now.",
-  name_required: "Add your name so the stall knows whose order it is.",
+  name_required: "Add your name so the truck knows whose order it is.",
   table_required: "Enter your table number.",
   table_service_unavailable: "Table service is off right now. Choose pickup instead.",
   cart_empty: "Your cart is empty.",
   item_not_found: "An item in your cart is no longer on the menu. Remove it and try again.",
   bad_quantity: "One of the quantities is not valid.",
   item_unavailable: "An item in your cart just sold out. Remove it and try again.",
-  stall_closed: "A stall in your cart has closed. Remove its items and try again.",
+  stall_closed: "A truck in your cart has closed. Remove its items and try again.",
   stall_paused: "A truck in your cart has paused new orders for a few minutes. Try again shortly or remove its items.",
   outside_hours: "A truck in your cart is outside its opening hours. Remove its items and try again.",
   cart_too_big: "That cart is too big. Split it into two orders.",
@@ -152,8 +152,12 @@ const errorText: Record<string, string> = {
   bad_minutes: "Pause for 1 to 240 minutes.",
   bad_prep_time: "Prep time must be 1 to 120 minutes.",
   bad_range: "Pick a date range of up to one year.",
-  already_in_progress: "A stall has already started on this order, so it can no longer be cancelled.",
+  already_in_progress: "A truck has already started on this order, so it can no longer be cancelled.",
   too_many_open_orders: "You have a few orders waiting at the trucks already. Collect or cancel one, or pay online.",
+  not_served_now: "A dish in your cart is not served at that time. Remove it and try again.",
+  account_blocked: "This account can't place orders right now. Contact the park team for help.",
+  cannot_block_staff: "Admins and truck logins can't be blocked.",
+  customer_not_found: "That customer account no longer exists.",
   not_found: "We could not find that order.",
   forbidden: "You do not have access to do that.",
   invalid_transition: "That order has already moved on. Refresh to see its current status.",
@@ -163,6 +167,8 @@ export function friendlyError(e: unknown): string {
   const raw = e instanceof Error ? e.message : typeof e === "string" ? e : "";
   const code = Object.keys(errorText).find((k) => raw.includes(k));
   if (code) return errorText[code];
+  // PostgREST's words for a function, table or column the database doesn't have yet.
+  if (/schema cache/i.test(raw)) return "The database needs its latest update. Run the newest file in supabase/migrations in the Supabase SQL Editor.";
   if (/failed to fetch|network/i.test(raw)) return "No connection. Check your signal and try again.";
   return raw || "Something went wrong. Please try again.";
 }

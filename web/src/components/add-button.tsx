@@ -43,7 +43,7 @@ export function AddButton({ item, stallOpen, className, size = "md" }: Props) {
   if (!item.is_available || !open) {
     return (
       <span className={cn(frame, "inline-flex items-center justify-center font-semibold text-ink-500 shadow-none", className)}>
-        {!item.is_available ? "Sold out" : status?.reason === "paused" ? "Busy" : "Closed"}
+        {item.off_menu ? "Not now" : !item.is_available ? "Sold out" : status?.reason === "paused" ? "Busy" : "Closed"}
       </span>
     );
   }

@@ -6,7 +6,7 @@ import useSWR from "swr";
 import { backend } from "@/lib/backend";
 import type { OrderSearch } from "@/lib/backend/types";
 import { dayAndTime, friendlyError, isOrderLive, money, plural, timeOfDay } from "@/lib/format";
-import type { CatalogIndex } from "@/lib/hooks";
+import { useDebounced, type CatalogIndex } from "@/lib/hooks";
 import { addDays, parkDate } from "@/lib/reports";
 import type { Order, OrderStatus, Refund } from "@/lib/types";
 import type { Run } from "./admin-kit";
@@ -27,16 +27,6 @@ function paymentText(o: Order) {
   if ((o.refunded_cents ?? 0) > 0) return `Paid online · ${money(o.refunded_cents ?? 0)} refunded`;
   if (o.payment_status === "paid") return "Paid online";
   return o.payment_method === "online" ? "Awaiting payment" : "At the truck";
-}
-
-/** Waits until typing pauses before searching. */
-function useDebounced<T>(value: T, ms = 300) {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
 }
 
 export function OrdersTab({ index, run }: { index: CatalogIndex; run: Run }) {

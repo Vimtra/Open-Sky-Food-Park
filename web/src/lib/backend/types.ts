@@ -1,8 +1,10 @@
 import type {
+  ActivityEntry,
   Banner,
   Catalog,
   Coupon,
   CouponQuote,
+  Customer,
   Favorite,
   HourRow,
   ItemSalesRow,
@@ -203,6 +205,12 @@ export interface Backend {
   saveBanner(row: BannerInput): Promise<void>;
   deleteBanner(id: string): Promise<void>;
   saveSettings(patch: Partial<Park>): Promise<void>;
+  /** Admin: customers by latest order (up to 200), found by name, email or phone. */
+  listCustomers(search: string, blockedOnly: boolean): Promise<Customer[]>;
+  /** Admin: stop (or allow again) new orders from one customer. */
+  setCustomerBlocked(id: string, blocked: boolean, reason: string | null): Promise<void>;
+  /** Admin: who changed what, newest first, 100 at a time. `before` is the last id already shown. */
+  listActivity(entities: string[] | null, before: number | null): Promise<ActivityEntry[]>;
   /** Demo mode only: wipe local orders and edits back to the seed catalog. */
   resetDemo(): Promise<void>;
 }

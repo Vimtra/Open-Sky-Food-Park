@@ -8,7 +8,7 @@ import { friendlyError } from "@/lib/format";
 import type { Session } from "@/lib/types";
 import { OpenSkyLogo } from "./brand/open-sky-logo";
 import { GoogleSignInButton } from "./sign-in";
-import { Button, Container, Field, inputClass, Notice } from "./ui";
+import { Button, ButtonLink, Container, Field, inputClass, Notice } from "./ui";
 
 /** Header shared by the stall dashboard and the admin panel. */
 export function StaffHeader({ title, session, children }: { title: string; session: Session | null; children?: ReactNode }) {
@@ -35,6 +35,35 @@ export function StaffHeader({ title, session, children }: { title: string; sessi
         </div>
       </Container>
     </header>
+  );
+}
+
+/** Signed in, but not allowed here (a customer account, or a stall login on the admin page). The database refuses them too. */
+export function StaffRefused({ want, session }: { want: "stall_staff" | "admin"; session: Session }) {
+  const stallLogin = want === "admin" && session.profile.role === "stall_staff";
+  return (
+    <Container className="max-w-md py-10">
+      <h1 className="text-title">{stallLogin ? "This is a stall login" : "You don't have access"}</h1>
+      <p className="mt-2 text-ink-700">
+        {stallLogin
+          ? "Stall logins open their own stall dashboard, not the admin panel."
+          : want === "admin"
+            ? "Only the park admin's account opens this page."
+            : "Only a stall login set up by the park opens this page. If this is your stall's login, ask the park admin to link it again."}
+        {session.email && (
+          <>
+            {" "}
+            You are signed in as <strong className="font-bold text-ink-900">{session.email}</strong>.
+          </>
+        )}
+      </p>
+      <div className="mt-6 flex flex-wrap gap-3">
+        {stallLogin && <ButtonLink href="/partner">Open the stall dashboard</ButtonLink>}
+        <Button variant="outline" onClick={() => backend().signOut("staff")}>
+          Sign out and use another account
+        </Button>
+      </div>
+    </Container>
   );
 }
 
@@ -123,13 +152,18 @@ export function StaffSignIn({ want }: { want: "stall_staff" | "admin" }) {
         </>
       ) : (
         <>
-          <GoogleSignInButton area="staff" returnTo={want === "admin" ? "/admin" : "/partner"} className="mt-6" />
-          <div className="my-6 flex items-center gap-3 text-small font-semibold text-ink-500" role="separator">
-            <span className="h-px flex-1 bg-line" />
-            or with email and password
-            <span className="h-px flex-1 bg-line" />
-          </div>
-          {passwordForm}
+          {/* Stalls use only the email and password the park gave them; Google is for the park admin. */}
+          {want === "admin" && (
+            <>
+              <GoogleSignInButton area="staff" returnTo="/admin" className="mt-6" />
+              <div className="mt-6 flex items-center gap-3 text-small font-semibold text-ink-500" role="separator">
+                <span className="h-px flex-1 bg-line" />
+                or with email and password
+                <span className="h-px flex-1 bg-line" />
+              </div>
+            </>
+          )}
+          <div className="mt-6">{passwordForm}</div>
         </>
       )}
     </Container>

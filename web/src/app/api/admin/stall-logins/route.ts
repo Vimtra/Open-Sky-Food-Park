@@ -60,7 +60,7 @@ export async function POST(request: Request) {
   if (!EMAIL.test(email)) return fail(400, "Enter a valid email for the login.");
   if (password.length < 8) return fail(400, "Use a password of at least 8 characters.");
 
-  const { data: stall } = await db.from("stalls").select("id").eq("id", stallId).maybeSingle();
+  const { data: stall } = await db.from("stalls").select("id, name").eq("id", stallId).maybeSingle();
   if (!stall) return fail(404, "not_found");
 
   try {
@@ -86,6 +86,19 @@ export async function POST(request: Request) {
     await db.from("stall_staff").delete().eq("stall_id", stallId).neq("user_id", user.id);
     const { error: le } = await db.from("stall_staff").upsert({ stall_id: stallId, user_id: user.id });
     if (le) return fail(500, "Could not link the stall.");
+
+    // Activity log. The database trigger can't see who is asking here (service key), so say it.
+    const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+    const { data: caller } = await db.auth.getUser(token);
+    const { error: ae } = await db.from("audit_log").insert({
+      actor_id: caller.user?.id ?? null,
+      actor: caller.user?.email ?? "Admin",
+      action: "changed",
+      entity: "stall_login",
+      entity_id: stallId,
+      label: `${stall.name} (${email})`,
+    });
+    if (ae) console.error("activity log failed", ae); // the login itself is saved
     return Response.json({ ok: true });
   } catch (err) {
     console.error("stall login failed", err);

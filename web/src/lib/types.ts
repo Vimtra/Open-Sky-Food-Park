@@ -95,7 +95,18 @@ export interface ChosenOption {
   price_cents: number;
 }
 
-export interface MenuCategory {
+/** When a menu section or poster is on. Empty fields mean no limit. Days: 0 = Sunday … 6 = Saturday. */
+export interface Schedule {
+  days?: number[] | null;
+  /** "HH:MM" in the park's time zone. May run past midnight. Both or neither. */
+  from_time?: string | null;
+  to_time?: string | null;
+  /** Posters only. */
+  starts_at?: string | null;
+  ends_at?: string | null;
+}
+
+export interface MenuCategory extends Pick<Schedule, "days" | "from_time" | "to_time"> {
   id: string;
   stall_id: string;
   name: string;
@@ -113,6 +124,8 @@ export interface MenuItem {
   image_url: string | null;
   craving: string | null;
   is_available: boolean;
+  /** Set by useCatalog() while the dish's menu section is outside its schedule. Not stored. */
+  off_menu?: boolean;
   is_featured: boolean;
   /** How many people the dish serves. Null hides it. */
   serves: number | null;
@@ -128,7 +141,7 @@ export interface Craving {
   sort_order: number;
 }
 
-export interface Banner {
+export interface Banner extends Schedule {
   id: string;
   title: string;
   subtitle: string | null;
@@ -280,6 +293,35 @@ export interface SupportRequest {
   status: SupportStatus;
   created_at: string;
   handled_at: string | null;
+}
+
+/** Admin → Customers. */
+export interface Customer {
+  id: string;
+  full_name: string | null;
+  phone: string | null;
+  email: string | null;
+  created_at: string;
+  /** Orders placed, minus cancelled and never-paid ones. */
+  orders: number;
+  /** Online orders after refunds, plus what was picked up and paid for at the trucks. */
+  spent_cents: number;
+  last_order_at: string | null;
+  blocked_at: string | null;
+  block_reason: string | null;
+}
+
+/** Admin → Activity: one change to a price, coupon, login and so on. */
+export interface ActivityEntry {
+  id: number;
+  at: string;
+  actor: string;
+  action: "added" | "changed" | "deleted";
+  /** Table name, e.g. "menu_items". "stall_login" = a truck's login email or password. */
+  entity: string;
+  entity_id: string | null;
+  label: string | null;
+  changes: Record<string, { from: unknown; to: unknown }>;
 }
 
 export interface SupportRequestInput {

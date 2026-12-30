@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const secretKey = process.env.STRIPE_SECRET_KEY;
   const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
   if (!url || !anonKey || !secretKey || !publishableKey) {
-    return fail(503, "Online payment is not set up yet. Choose “Pay at the stall” instead.");
+    return fail(503, "Online payment is not set up yet. Choose “Pay at the truck” instead.");
   }
 
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");

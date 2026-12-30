@@ -119,7 +119,7 @@ export function StallScreen({ slug }: { slug: string }) {
     return (
       <EmptyState
         icon={<Store className="size-7" aria-hidden />}
-        title="This stall is not at the park"
+        title="This truck is not at the park"
         body="It may have moved on or the link is out of date."
         action={<ButtonLink href="/">See all food trucks</ButtonLink>}
       />
@@ -281,7 +281,7 @@ export function StallScreen({ slug }: { slug: string }) {
       )}
 
       <p className="mt-6 text-small text-ink-500">
-        {plural(allItems.length, "dish", "dishes")} on this menu. Ask the stall about ingredients and allergens before you order.
+        {plural(allItems.length, "dish", "dishes")} on this menu. Ask the truck about ingredients and allergens before you order.
       </p>
     </Container>
   );

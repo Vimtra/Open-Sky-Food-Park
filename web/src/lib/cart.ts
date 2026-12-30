@@ -157,7 +157,7 @@ export function useCartView() {
         const choiceProblem = checkChoice(optionGroups, entry.option_ids, true);
         const { unit_price_cents, chosen } = priceWithOptions(item, optionGroups, choiceProblem === "bad_options" ? [] : entry.option_ids);
         const avail = availability(stall, { status: live.status.get(stall.id), wait: live.waits.get(stall.id), hours, tz });
-        const problem = !item.is_available ? "Sold out" : !avail.accepting ? (avail.label ?? "Truck closed") : choiceProblem ? "Choices changed: remove and add again" : null;
+        const problem = item.off_menu ? "Not served right now" : !item.is_available ? "Sold out" : !avail.accepting ? (avail.label ?? "Truck closed") : choiceProblem ? "Choices changed: remove and add again" : null;
         const orderable = !problem;
         if (!orderable) blocked = true;
         const group = groups.get(stall.id) ?? { stall, lines: [], subtotal_cents: 0, label: avail.label, accepting: avail.accepting };

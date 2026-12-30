@@ -107,7 +107,7 @@ function buildTopics(park: Park): Topic[] {
           q: "How can I pay?",
           a: [
             "Pay now: card, Apple Pay or Google Pay. One payment covers every truck in your order.",
-            "Pay at the stall: pay each truck for its part when you collect.",
+            "Pay at the truck: pay each truck for its part when you collect.",
           ],
         },
         {
@@ -221,12 +221,6 @@ function buildTopics(park: Park): Topic[] {
           q: "I run a food truck. Can I join Open Sky?",
           a: ["Send us a message with the topic Run a truck here and tell us about your truck and menu."],
           link: { href: "/contact?topic=vendor", label: "Get in touch" },
-        },
-        {
-          id: "staff",
-          q: "I work at a truck. Where do I see orders?",
-          a: ["Truck staff sign in at the stall dashboard with the email and password the park gave them."],
-          link: { href: "/partner", label: "Stall dashboard" },
         },
       ],
     },
@@ -355,7 +349,7 @@ export function HelpScreen() {
           </li>
         </ul>
 
-        <div className="mt-10 grid gap-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-12">
+        <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-12">
           <nav aria-label="Help topics" className="lg:sticky lg:top-28 lg:self-start">
             <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:gap-1 lg:px-0">
               <Chip selected={!topicFilter} onClick={() => setTopicFilter(null)} className="lg:hidden">

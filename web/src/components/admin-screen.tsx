@@ -1,6 +1,6 @@
 "use client";
 
-import { KeyRound, Pencil, Plus } from "lucide-react";
+import { CalendarClock, KeyRound, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import useSWR from "swr";
 import { backend, isDemo } from "@/lib/backend";
@@ -9,25 +9,30 @@ import { useCatalog, useSupportRequests, type CatalogIndex } from "@/lib/hooks";
 import { useSession } from "@/lib/hooks";
 import type { Banner, Diet, MenuCategory, MenuItem, Park, Stall, SupportStatus } from "@/lib/types";
 import { supportTopics } from "./support-shared";
+import { ActivityTab } from "./admin-activity";
 import { CouponsTab } from "./admin-coupons";
+import { CustomersTab } from "./admin-customers";
 import { OptionsEditor } from "./admin-options";
 import { OrdersTab } from "./admin-orders";
 import { ReportsTab } from "./admin-reports";
+import { ScheduleForm, ScheduleTag } from "./admin-schedule";
 import { blankToNull, Check, ConfirmDelete, Select, Text, toCents, toDollars, type Run } from "./admin-kit";
 import { ImageUpload } from "./image-upload";
-import { StaffHeader, StaffSignIn } from "./staff-shell";
+import { StaffHeader, StaffRefused, StaffSignIn } from "./staff-shell";
 import { Button, Chip, cn, Container, DietMark, inputClass, Notice, Spinner, Switch } from "./ui";
 
-type Tab = "orders" | "reports" | "messages" | "menu" | "stalls" | "coupons" | "promos" | "settings";
+type Tab = "orders" | "reports" | "customers" | "activity" | "messages" | "menu" | "stalls" | "coupons" | "promos" | "settings";
 const tabs: [Tab, string][] = [
   ["orders", "Orders"],
   ["reports", "Reports"],
+  ["customers", "Customers"],
   ["messages", "Messages"],
   ["menu", "Menus"],
   ["stalls", "Stalls"],
   ["coupons", "Coupons"],
   ["promos", "Promos"],
   ["settings", "Settings"],
+  ["activity", "Activity"],
 ];
 
 
@@ -137,6 +142,7 @@ function ItemForm({ item, category, index, run, onClose }: { item: MenuItem | nu
 function CategoryBlock({ category, index, run }: { category: MenuCategory; index: CatalogIndex; run: Run }) {
   const [editing, setEditing] = useState<string | null>(null); // item id, or "new"
   const [renaming, setRenaming] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const [name, setName] = useState(category.name);
   const items = (index.itemsByStall.get(category.stall_id) ?? []).filter((m) => m.category_id === category.id);
   const placeholders = new Set(index.catalog.placeholder_price_item_ids ?? []);
@@ -167,7 +173,12 @@ function CategoryBlock({ category, index, run }: { category: MenuCategory; index
           <>
             <h3 className="flex-1 text-[1.0625rem] font-extrabold">
               {category.name} <span className="font-semibold text-ink-500">({items.length})</span>
+              <ScheduleTag value={category} tz={index.catalog.park.timezone} className="ml-2 align-middle" />
             </h3>
+            <Button size="sm" variant="ghost" onClick={() => setScheduling(true)} disabled={scheduling}>
+              <CalendarClock className="size-4" aria-hidden />
+              Schedule
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setRenaming(true)}>
               <Pencil className="size-4" aria-hidden />
               Rename
@@ -175,6 +186,16 @@ function CategoryBlock({ category, index, run }: { category: MenuCategory; index
           </>
         )}
       </header>
+      {scheduling && (
+        <div className="p-4">
+          <ScheduleForm
+            what={category.name}
+            value={category}
+            onSave={(s) => run(() => backend().saveCategory({ ...category, ...s }), "Schedule saved. Customers see these dishes only while the section is on.")}
+            onClose={() => setScheduling(false)}
+          />
+        </div>
+      )}
       <ul className="divide-y divide-line px-4">
         {items.map((m) =>
           editing === m.id ? (
@@ -477,6 +498,7 @@ function PromosTab({ index, run }: { index: CatalogIndex; run: Run }) {
   const [image, setImage] = useState("");
   const [itemId, setItemId] = useState("");
   const [touched, setTouched] = useState(false);
+  const [scheduling, setScheduling] = useState<string | null>(null);
 
   const add = async () => {
     setTouched(true);
@@ -505,12 +527,22 @@ function PromosTab({ index, run }: { index: CatalogIndex; run: Run }) {
             <span className="min-w-0 flex-1">
               <span className="block truncate font-bold">{b.title}</span>
               <span className="block truncate text-small text-ink-500">{b.subtitle ?? "Not linked to a stall"}</span>
+              <ScheduleTag value={b} tz={index.catalog.park.timezone} className="mt-1" />
             </span>
+            <Button size="sm" variant="ghost" onClick={() => setScheduling(b.id)} disabled={scheduling === b.id} aria-label={`Schedule ${b.title}`}>
+              <CalendarClock className="size-4" aria-hidden />
+              Schedule
+            </Button>
             <label className="flex items-center gap-2 text-label font-semibold">
               {b.is_active ? "Showing" : "Hidden"}
               <Switch checked={b.is_active} onChange={(v) => void run(() => backend().saveBanner({ ...b, is_active: v }))} label={`Show ${b.title}`} />
             </label>
             <ConfirmDelete what="promo" onDelete={() => void run(() => backend().deleteBanner(b.id))} />
+            {scheduling === b.id && (
+              <div className="w-full">
+                <ScheduleForm what="this poster" withDates value={b} onSave={(s) => run(() => backend().saveBanner({ ...b, ...s }), "Schedule saved.")} onClose={() => setScheduling(null)} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -749,7 +781,7 @@ function SettingsTab({ park, run }: { park: Park; run: Run }) {
 // ------------------------------------------------------------------ shell
 export function AdminScreen() {
   const { session, isLoading } = useSession("staff");
-  const { index, reload } = useCatalog();
+  const { index, reload } = useCatalog({ all: true });
   const [tab, setTab] = useState<Tab>("orders");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -780,10 +812,7 @@ export function AdminScreen() {
       ) : !session ? (
         <StaffSignIn want="admin" />
       ) : !isAdmin ? (
-        <Container className="max-w-md py-10">
-          <h1 className="text-title">This account is not an admin</h1>
-          <p className="mt-2 text-ink-700">Sign out and sign in with the park admin account. Stall staff use the stall dashboard.</p>
-        </Container>
+        <StaffRefused want="admin" session={session} />
       ) : (
         <Container className="flex-1 py-5">
           <nav className="no-scrollbar -mx-4 flex gap-5 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0" aria-label="Admin sections">
@@ -819,6 +848,8 @@ export function AdminScreen() {
           <div className="py-6">
             {tab === "orders" && <OrdersTab index={index} run={run} />}
             {tab === "reports" && <ReportsTab index={index} />}
+            {tab === "customers" && <CustomersTab run={run} />}
+            {tab === "activity" && <ActivityTab />}
             {tab === "messages" && <MessagesTab run={run} />}
             {tab === "menu" && <MenuTab index={index} run={run} />}
             {tab === "stalls" && <StallsTab index={index} run={run} />}
