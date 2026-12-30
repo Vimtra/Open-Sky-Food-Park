@@ -606,6 +606,111 @@ check("popular dishes: limit is capped", (await rows("select * from public.popul
   check("photo bucket takes images only, up to 5 MB", (await one("select file_size_limit::int n, allowed_mime_types t from storage.buckets where id = 'catalog'"))?.n === 5242880);
 }
 
+// ---- admin tools (0009_admin_tools.sql)
+{
+  await as("postgres");
+  await db.exec("alter table public.orders enable trigger orders_guard");
+  await db.query("update public.profiles set full_name = 'Park Admin' where id = $1", [admin]);
+  const buyer = await mk("+14085550177");
+  const cat = (await one("select category_id c from public.menu_items where id = $1", [PULKA])).c;
+  const pulka = (over = {}) => payload({ items: [{ menu_item_id: PULKA, qty: 1 }], ...over });
+
+  // schedules: 2026-12-30 is a Wednesday (3). 20:00Z = 12:00 in Milpitas.
+  const on = async (days, from, to, at) => (await one("select public.on_schedule($1::int[], $2::time, $3::time, $4::timestamptz) r", [days, from, to, at])).r;
+  check("schedule: no limits means always", await on(null, null, null, "2026-12-30T20:00:00Z"));
+  check("schedule: lunch hours on the right day", (await on([3], "11:00", "15:00", "2026-12-30T20:00:00Z")) && !(await on([4], "11:00", "15:00", "2026-12-30T20:00:00Z")) && !(await on([3], "13:00", "15:00", "2026-12-30T20:00:00Z")));
+  check("schedule: past midnight belongs to the evening's day", (await on([3], "18:00", "02:00", "2026-12-31T09:00:00Z")) && !(await on([4], "18:00", "02:00", "2026-12-31T09:00:00Z")));
+
+  await as("authenticated", admin);
+  const tomorrow = (await one("select ((extract(dow from now() at time zone 'America/Los_Angeles')::int + 1) % 7) d")).d;
+  await db.query("update public.menu_categories set days = array[$1::int] where id = $2", [tomorrow, cat]);
+  await as("authenticated", buyer);
+  check("a dish outside its section's schedule can't be ordered", /not_served_now/.test(await err("select public.place_order($1::jsonb)", [pulka()])));
+  await as("authenticated", admin);
+  await db.query("update public.menu_categories set days = null where id = $1", [cat]);
+  check("half a time range is refused", /menu_categories_schedule/.test(await err("update public.menu_categories set from_time = '11:00' where id = $1", [cat])));
+  await as("authenticated", buyer);
+  const bought = (await one("select public.place_order($1::jsonb) r", [pulka()])).r;
+  check("the dish can be ordered again once the schedule is cleared", Boolean(bought.order_id));
+
+  await as("authenticated", admin);
+  await db.query("insert into public.banners (id, title, days) values ('t-off', 'Not today', array[$1::int])", [tomorrow]);
+  await db.query("insert into public.banners (id, title, starts_at) values ('t-later', 'Next week', now() + interval '7 days')");
+  await db.query("insert into public.banners (id, title, starts_at, ends_at) values ('t-now', 'Now', now() - interval '1 hour', now() + interval '1 hour')");
+  check("admin sees every poster", (await one("select count(*)::int n from public.banners where id like 't-%'")).n === 3);
+  await as("anon");
+  const seen = await rows("select id from public.banners where id like 't-%'");
+  check("customers only get posters that are on now", seen.length === 1 && seen[0].id === "t-now", JSON.stringify(seen));
+
+  // customers
+  await as("postgres");
+  await db.query("update public.stall_orders set status = 'completed' where order_id = $1", [bought.order_id]);
+  const due = (await one("select sum(subtotal_cents - discount_cents + tax_cents)::int n from public.stall_orders where order_id = $1", [bought.order_id])).n;
+  await as("authenticated", admin);
+  const [row] = await rows("select * from public.admin_customers('555-0177')");
+  check("customers list: found by phone, with orders and spend", row?.id === buyer && row.orders === 1 && Number(row.spent_cents) === due, JSON.stringify(row));
+  const everyone = await rows("select * from public.admin_customers()");
+  check("customers list leaves out admins and trucks", everyone.length > 0 && !everyone.some((c) => c.id === admin || c.id === staff));
+  await db.query("select public.set_customer_blocked($1, true, 'No-shows')", [buyer]);
+  check("blocked filter", (await rows("select * from public.admin_customers(null, true)")).length === 1);
+  check("staff and admins can't be blocked", /cannot_block_staff/.test(await err("select public.set_customer_blocked($1, true)", [staff])));
+  await as("authenticated", buyer);
+  check("a blocked customer can't order", /account_blocked/.test(await err("select public.place_order($1::jsonb)", [pulka()])));
+  check("a blocked customer can't see the reason", (await rows("select * from public.customer_blocks")).length === 0);
+  check("customers can't unblock themselves", /forbidden/.test(await err("select public.set_customer_blocked($1, false)", [buyer])) && /permission denied/.test(await err("delete from public.customer_blocks")));
+  check("customers can't list customers", /forbidden/.test(await err("select * from public.admin_customers()")));
+  await as("authenticated", staff);
+  check("trucks can't list customers", /forbidden/.test(await err("select * from public.admin_customers()")));
+  await as("authenticated", admin);
+  await db.query("select public.set_customer_blocked($1, false)", [buyer]);
+  await as("authenticated", buyer);
+  check("an unblocked customer can order again", (await err("select public.place_order($1::jsonb)", [pulka()])) === "");
+
+  // activity log
+  await as("authenticated", admin);
+  const before = (await one("select price_cents p from public.menu_items where id = $1", [PULKA])).p;
+  await db.query("update public.menu_items set price_cents = $1 where id = $2", [before + 50, PULKA]);
+  const log = await one("select * from public.audit_log where entity = 'menu_items' order by id desc limit 1");
+  check("price change logged with who, from and to", log?.actor_id === admin && log.actor === "Park Admin" && log.action === "changed" && log.changes.price_cents.from === before && log.changes.price_cents.to === before + 50, JSON.stringify(log));
+  const count = async () => (await one("select count(*)::int n from public.audit_log")).n;
+  let n = await count();
+  await db.query("update public.menu_items set is_available = not is_available where id = $1", [PULKA]);
+  await db.query("update public.menu_items set is_available = not is_available where id = $1", [PULKA]);
+  check("sold-out switches are not logged", (await count()) === n);
+  await db.query("insert into public.coupons (code, title, kind, value) values ('LOGTEST', 'Log test', 'percent', 10)");
+  check("new coupon logged by code", (await one("select label from public.audit_log order by id desc limit 1")).label === "LOGTEST");
+  await db.query("insert into public.stalls (id, slug, name) values ('t-truck', 't-truck', 'Test Truck')");
+  await db.query("insert into public.menu_categories (id, stall_id, name) values ('t-cat', 't-truck', 'Mains')");
+  await db.query("insert into public.menu_items (id, stall_id, category_id, name, price_cents) values ('t-dish', 't-truck', 't-cat', 'Dish', 500)");
+  n = await count();
+  await db.query("delete from public.stalls where id = 't-truck'");
+  check("deleting a truck is one entry, not one per dish", (await count()) === n + 1);
+  check("blocking a customer is logged", (await one("select count(*)::int n from public.audit_log where entity = 'customer_blocks'")).n === 2);
+  check("the log can't be edited, even by an admin", /permission denied/.test(await err("delete from public.audit_log")) && /permission denied/.test(await err("update public.audit_log set actor = 'x'")) && /permission denied/.test(await err("insert into public.audit_log (actor, action, entity) values ('x', 'added', 'x')")));
+  await as("authenticated", staff);
+  check("trucks can't read the log", (await rows("select * from public.audit_log")).length === 0);
+  await as("postgres");
+  n = await count();
+  await db.exec(read("supabase/migrations/0009_admin_tools.sql"));
+  check("0009 can be run twice", (await count()) === n);
+}
+
+// ------------------------------------------------------------------ launch/clear_test_orders.sql (last: it empties the orders)
+{
+  await as("postgres");
+  const n = async (t) => (await one(`select count(*)::int n from public.${t}`)).n;
+  const sql = read("supabase/launch/clear_test_orders.sql");
+  const had = await n("orders");
+  await db.exec(sql);
+  check("clear_test_orders changes nothing until confirmed", had > 0 && (await n("orders")) === had);
+  const kept = ["menu_items", "stalls", "profiles", "coupons", "stall_staff"];
+  const before = await Promise.all(kept.map(n));
+  await db.exec(sql.replace("text := 'NO'", "text := 'YES'"));
+  const gone = await Promise.all(["orders", "stall_orders", "order_items", "refunds", "order_ratings", "support_requests", "audit_log"].map(n));
+  check("clear_test_orders removes all test activity", gone.every((x) => x === 0), gone.join());
+  check("clear_test_orders keeps menus, logins and coupons", (await Promise.all(kept.map(n))).join() === before.join());
+}
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) {
   console.log(failures.map((f) => ` - ${f}`).join("\n"));
